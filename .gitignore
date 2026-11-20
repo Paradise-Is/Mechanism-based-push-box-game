@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+# IDE and operating system
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+# Generated local replay data
+data/replays/
+*.log
+.env
+.env.*
