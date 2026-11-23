@@ -23,7 +23,9 @@ pyproject.toml 的 Ruff 配置供已安装该工具的成员选用，检查不�
 | B：纠错与复盘 | game/history.py、game/replay.py | 快照、撤销重开、JSON 记录读写、确定性回放及一致性测试 |
 | C：界面与关卡 | game/app.py、game/input.py、game/renderer.py、game/levels.py、data/levels、assets | 输入与绘制、5 关校验、错误提示及联调 |
 
-项目只维护一个 game 包。main.py 仅启动；settings.py 集中常量和路径。修改共享结构先同步团队，并同时更新本文及调用方。分支按 feature/rules、feature/history-replay、feature/ui-levels 等任务命名，小批量合并；提交前执行语法、相关单元测试和必要的窗口检查。
+项目只维护一个 game 包。main.py 仅启动；settings.py 集中常量和路径。修改共享结构先同步团队，由项目创建者更新本文，相关成员同步更新调用方。分支按 feature/rules、feature/history-replay、feature/ui-levels 等任务命名，小批量合并；提交前执行语法、相关单元测试和必要的窗口检查。
+
+文档修改权限：`README.md`、`docs/DEVELOPMENT.md` 和 `docs/PLAN.md` 仅允许项目创建者修改。其他成员如需补充说明，应在 `docs/` 下新建其他 Markdown 文件；涉及上述三份文档的调整，应向项目创建者提出，由创建者统一修改。
 
 ## 职责与状态流转
 
