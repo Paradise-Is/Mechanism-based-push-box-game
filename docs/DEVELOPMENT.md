@@ -32,14 +32,14 @@ pyproject.toml 的 Ruff 配置供已安装该工具的成员选用，检查不�
 
 ## 职责与状态流转
 
-以下为实现必须遵守的约定，公共数据结构、初态创建和通关判断已实现，移动推箱、历史和正式游戏界面尚待开发。
+以下为实现必须遵守的约定，公共数据结构、初态创建、通关判断及移动推箱与板门联动已实现，历史和正式游戏界面尚待开发。
 
 - models.py 定义静态 Level 和动态 GameState。GameState 包含角色、箱子、门开闭及步数；坐标为 `(x, y)`，左上原点，x 向右、y 向下。
 - 公共类型为 `Position`、`Direction`、`Plate`、`Door`、`Link`、`Level`、`GameState`。`Direction` 的值为 `up/down/left/right`，`.delta` 返回一格偏移；板、门记录使用 `id/position`，关联记录使用 `plate_id/door_id`。
 - `Level` 字段与关卡 JSON 同名，`player/boxes` 表示初始位置；坐标集合为 `frozenset`，`plates/doors/links` 为对应记录的元组。加载器应在转换集合前检查重复坐标，并负责完整地图与引用校验。
 - `GameState` 字段为 `player`、`boxes`、`open_doors`、`steps`；`open_doors` 是已打开门的标识集合，其余关卡门为关闭。全部记录不可变，构造时复制冻结外部容器；B 可直接保留旧状态作为快照，A 使用 `dataclasses.replace` 创建新状态。
 - rules.py 已提供 `create_initial_state(level) -> GameState` 和 `is_completed(level, state) -> bool`。前者接收已通过加载器校验的关卡，恢复预设位置、步数归零，按箱子压板计算初始门状态；后者仅在箱子非空且恰好占满全部目标时返回 True，不修改状态或触发保存。B、C 可分别用于重开和进入关卡；历史清空及界面反馈由调用方负责。
-- rules.py 不依赖 Pygame、历史或文件；`apply_move(level, state, direction)` 返回 `(new_state, changed)`，不得原地修改输入。无效移动返回原状态和 False。游玩和回放共用此函数。
+- rules.py 不依赖 Pygame、历史或文件；已实现 `apply_move(level, state, direction) -> tuple[GameState, bool]`，方向接受 `Direction` 或 `up/down/left/right` 字符串，非法方向抛出 `ValueError`。成功返回新状态和 True，受阻、已通关或达到 `settings.MAX_STEPS`（100000）时返回原状态实例和 False；不修改输入。函数统一处理移动、单箱推动、机关更新和计步，游玩与回放共用；调用方仅在成功时记录旧快照和方向，提示及保存仍由对应模块负责。
 - history.py 在有效操作后提交操作前的独立快照与方向；撤销同时弹出快照和方向，恢复角色、箱子、门及步数。不得共享可变集合引用。重开从 Level 重建初态，清空快照、方向及步数。
 - levels.py 负责读取、结构及引用校验；五关可解性通过人工通关验证，不实现自动求解。
 - replay.py 校验文件后从初态逐个调用同一规则。app.py 用主循环计时推进，不用 sleep 阻塞事件。回放禁用移动、撤销和重开输入，保留返回与退出。
