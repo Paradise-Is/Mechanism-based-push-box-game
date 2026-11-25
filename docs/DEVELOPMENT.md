@@ -12,6 +12,7 @@ pyproject.toml 的 Ruff 配置供已安装该工具的成员选用，检查不�
 
 - Python 说明性注释统一使用 ASCII 三双引号 `"""`，不使用 `#` 注释或三单引号；模块、类和函数说明写成对应位置的文档字符串。确需局部说明时，使用独立三双引号说明字符串，不写行尾注释。
 - 三双引号内说明职责、参数含义、状态约束和必要的实现原因，不重复描述显而易见的代码。
+- 三双引号说明与其后对应代码之间不留空行，模块、类和函数均遵守此格式。
 - 此约定针对 Python 源码。Markdown 标题、配置文件语法及普通字符串中的 `#` 不属于 Python 注释。
 - UTF-8、四空格缩进、LF 换行；Python 文件名、变量和函数使用 snake_case，类名使用 PascalCase。
 
@@ -31,9 +32,12 @@ pyproject.toml 的 Ruff 配置供已安装该工具的成员选用，检查不�
 
 ## 职责与状态流转
 
-以下为实现必须遵守的约定，当前骨架尚未实现相关功能。
+以下为实现必须遵守的约定，公共数据结构已实现，其余规则、历史和界面功能尚待开发。
 
 - models.py 定义静态 Level 和动态 GameState。GameState 包含角色、箱子、门开闭及步数；坐标为 `(x, y)`，左上原点，x 向右、y 向下。
+- 公共类型为 `Position`、`Direction`、`Plate`、`Door`、`Link`、`Level`、`GameState`。`Direction` 的值为 `up/down/left/right`，`.delta` 返回一格偏移；板、门记录使用 `id/position`，关联记录使用 `plate_id/door_id`。
+- `Level` 字段与关卡 JSON 同名，`player/boxes` 表示初始位置；坐标集合为 `frozenset`，`plates/doors/links` 为对应记录的元组。加载器应在转换集合前检查重复坐标，并负责完整地图与引用校验。
+- `GameState` 字段为 `player`、`boxes`、`open_doors`、`steps`；`open_doors` 是已打开门的标识集合，其余关卡门为关闭。全部记录不可变，构造时复制冻结外部容器；B 可直接保留旧状态作为快照，A 使用 `dataclasses.replace` 创建新状态。初始化与门状态计算仍由后续规则函数负责。
 - rules.py 不依赖 Pygame、历史或文件；`apply_move(level, state, direction)` 返回 `(new_state, changed)`，不得原地修改输入。无效移动返回原状态和 False。游玩和回放共用此函数。
 - history.py 在有效操作后提交操作前的独立快照与方向；撤销同时弹出快照和方向，恢复角色、箱子、门及步数。不得共享可变集合引用。重开从 Level 重建初态，清空快照、方向及步数。
 - levels.py 负责读取、结构及引用校验；五关可解性通过人工通关验证，不实现自动求解。
