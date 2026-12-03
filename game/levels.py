@@ -5,6 +5,14 @@ from pathlib import Path
 from game.models import Door, Level, Link, Plate
 from game.settings import LEVELS_DIR
 
+LEVEL_TITLES = {
+    "level_01": ("第 1 关：借门而行", "Level 1: Across the gate"),
+    "level_02": ("第 2 关：转角借位", "Level 2: Around the corner"),
+    "level_03": ("第 3 关：双门接力", "Level 3: Two-gate relay"),
+    "level_04": ("第 4 关：借门推箱", "Level 4: Push from the doorway"),
+    "level_05": ("第 5 关：四室回环", "Level 5: Four-room circuit"),
+}
+
 
 class LevelError(ValueError):
     """可向玩家展示的关卡加载错误。"""
@@ -18,7 +26,7 @@ def parse_level(data: object, expected_id: str) -> Level:
     }
     if not isinstance(data, dict) or set(data) != fields:
         raise LevelError("关卡字段缺失或包含未知字段。")
-    if expected_id not in {f"level_{i:02}" for i in range(1, 6)} or data["id"] != expected_id:
+    if expected_id not in LEVEL_TITLES or data["id"] != expected_id:
         raise LevelError("关卡标识与文件名不匹配。")
     for name in ("schema_version", "version", "width", "height"):
         if type(data[name]) is not int or data[name] < 1:

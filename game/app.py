@@ -1,17 +1,17 @@
-"""主循环协调单关游玩、选关与加载错误，游戏规则统一交给 rules。"""
+"""主循环协调游玩、选关与加载错误，游戏规则统一交给 rules。"""
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pygame
 
-from game.input import command_for_key
 from game.history import History
-from game.levels import LevelError, load_level
+from game.input import command_for_key
+from game.levels import LEVEL_TITLES, LevelError, load_level
 from game.models import Direction, GameState, Level
 from game.renderer import Renderer
 from game.replay import Playback, ReplayError, load_replay, save_replay
 from game.rules import is_completed
-from game.settings import FPS, REPLAYS_DIR, WINDOW_SIZE, WINDOW_TITLE
+from game.settings import FPS, LEVELS_DIR, REPLAYS_DIR, WINDOW_SIZE, WINDOW_TITLE
 
 
 @dataclass
@@ -27,6 +27,7 @@ class Session:
     replay_dir: Path = REPLAYS_DIR
     playback: Playback | None = None
     replay_error: bool = False
+    selected_level: int = 1
 
     def update(self, elapsed_ms: int) -> None:
         """回放由主循环计时推进，方向输入与历史记录保持隔离。"""
@@ -46,8 +47,19 @@ class Session:
             self.message = ("通关成功！本次新回放保存失败，旧记录保留。",
                             "Level complete! New replay save failed; previous record kept.")
 
-    def handle(self, command: Direction | str | None) -> bool:
+    def handle(self, command: Direction | str | int | None) -> bool:
         """返回是否继续运行；返回选关后重新进入会重新加载初态。"""
+        if (
+            self.mode in {"menu", "error"} and type(command) is int
+            and 1 <= command <= len(LEVEL_TITLES)
+        ):
+            self.selected_level, command = command, "start"
+        elif self.mode == "menu" and command in (Direction.UP, Direction.DOWN):
+            offset = -1 if command == Direction.UP else 1
+            self.selected_level = (self.selected_level - 1 + offset) % len(LEVEL_TITLES) + 1
+            return True
+
+        level_path = LEVELS_DIR / f"level_{self.selected_level:02}.json"
         if command == "back":
             if self.mode == "menu":
                 return False
@@ -61,7 +73,7 @@ class Session:
             and self.state is not None and is_completed(self.level, self.state)
         ):
             try:
-                level = load_level()
+                level = self.level if self.mode == "play" else load_level(level_path)
                 actions = load_replay(level, self.replay_dir)
                 self.level, self.playback = level, Playback(level, actions)
                 self.state = self.playback.state
@@ -71,7 +83,7 @@ class Session:
                 self.mode, self.error, self.replay_error = "error", str(error), True
         elif command == "start" and self.mode in {"menu", "error"}:
             try:
-                self.level = load_level()
+                self.level = load_level(level_path)
                 self.state = self.history.restart(self.level)
                 self.mode, self.blocked, self.error = "play", False, ""
                 self.message = None
@@ -127,7 +139,7 @@ def run(*, smoke_test: bool = False) -> None:
                         break
             session.update(elapsed_ms)
             if session.mode == "menu":
-                renderer.menu()
+                renderer.menu(session.selected_level)
             elif session.mode == "error":
                 renderer.error(session.error, session.replay_error)
             else:
