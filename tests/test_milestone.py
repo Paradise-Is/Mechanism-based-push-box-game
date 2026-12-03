@@ -95,8 +95,12 @@ class MilestoneTests(unittest.TestCase):
             pygame.K_RETURN, pygame.K_d, pygame.K_z, pygame.K_z,
             pygame.K_r, pygame.K_ESCAPE, pygame.K_ESCAPE,
         )]
-        with patch("pygame.event.get", side_effect=batches):
+        with (
+            patch("pygame.event.get", side_effect=batches),
+            patch("pygame.key.stop_text_input", wraps=pygame.key.stop_text_input) as stop_text_input,
+        ):
             run()
+        stop_text_input.assert_called_once_with()
 
 
 if __name__ == "__main__":

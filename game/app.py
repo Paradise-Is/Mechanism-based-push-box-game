@@ -106,6 +106,8 @@ def run(*, smoke_test: bool = False) -> None:
     pygame.font.init()
     try:
         screen = pygame.display.set_mode(WINDOW_SIZE)
+        """游戏只处理按键指令，关闭文本输入以避免触发输入法。"""
+        pygame.key.stop_text_input()
         pygame.display.set_caption(WINDOW_TITLE)
         renderer = Renderer(screen)
         session = Session()

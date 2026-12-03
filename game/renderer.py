@@ -1,4 +1,7 @@
 """只读绘制关卡与状态；优先使用本机中文字体，缺失时显示英文。"""
+from os import environ
+from pathlib import Path
+
 import pygame
 
 from game.models import GameState, Level
@@ -11,7 +14,16 @@ class Renderer:
     def __init__(self, screen: pygame.Surface) -> None:
         """字体只初始化一次，系统字体仅在运行时使用。"""
         self.screen = screen
-        font_path = pygame.font.match_font("microsoftyahei,simhei,notosanscjk,wenquanyizenhei")
+        try:
+            font_path = pygame.font.match_font("microsoftyahei,simhei,notosanscjk,wenquanyizenhei")
+        except TypeError:
+            """Pygame 2.6.1 可能把 Windows 字体注册表中的非字符串值当作路径。"""
+            font_dir = Path(environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+            font_path = next(
+                (str(path) for path in (font_dir / "msyh.ttc", font_dir / "simhei.ttf")
+                 if path.is_file()),
+                None,
+            )
         self.chinese = font_path is not None
         self.font = pygame.font.Font(font_path, 21)
         self.heading = pygame.font.Font(font_path, 30)
