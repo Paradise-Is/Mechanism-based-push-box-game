@@ -7,6 +7,7 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+.venv/
 # IDE and operating system
 .idea/
 .vscode/
