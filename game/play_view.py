@@ -1,4 +1,4 @@
-"""游玩面板、暂停和操作说明，复用工坊风格。"""
+"""游玩界面的棋盘、状态栏与暂停页面。"""
 import pygame
 
 from game.board_view import draw_board
@@ -8,27 +8,28 @@ from game.rules import is_completed
 from game.settings import MAX_STEPS
 from game.settings_panel import key_label
 
-BOARD = pygame.Rect(30, 86, 687, 526)
-SIDE = pygame.Rect(733, 86, 197, 526)
-SIDE_BUTTONS = tuple(pygame.Rect(746, 365 + i * 56, 171, 48) for i in range(3))
+BOARD = pygame.Rect(28, 80, 904, 480)
+PAUSE_CONTROL = pygame.Rect(772, 22, 160, 46)
+STAT_BAR = pygame.Rect(28, 576, 231, 48)
+RESULT_BUTTONS = tuple(pygame.Rect(468 + i * 156, 576, 152, 48) for i in range(3))
 PAUSE_ACTIONS = ("resume", "help", "home")
 PAUSE_BUTTONS = tuple(pygame.Rect(325, 248 + i * 62, 310, 51) for i in range(3))
 HELP_BACK = pygame.Rect(202, 495, 210, 47)
 
 
 class PlayView:
-    """棋盘、侧栏与暂停层共用绘制和命中区域。"""
+    """棋盘、状态栏与暂停层共用绘制和命中区域。"""
     def __init__(self, front):
         self.front = front
         self.shade = None
 
-    def side_actions(self, completed, replaying):
-        """只呈现当前模式可用的操作。"""
+    def controls(self, completed, replaying):
+        """仅返回当前模式的按钮，供绘制及鼠标命中共用。"""
         if replaying:
-            return ("back",)
+            return ((PAUSE_CONTROL, "back"),)
         if completed:
-            return ("restart", "replay", "back")
-        return ("pause",)
+            return tuple(zip(RESULT_BUTTONS, ("restart", "replay", "back")))
+        return ((PAUSE_CONTROL, "pause"),)
 
     def hit(self, position, mode, completed):
         """把布局坐标映射成按钮命令和暂停菜单焦点。"""
@@ -37,12 +38,10 @@ class PlayView:
         if mode == "help":
             return ("back", 0) if HELP_BACK.collidepoint(position) else None
         if mode == "paused":
-            regions = PAUSE_BUTTONS
-            actions = PAUSE_ACTIONS
+            controls = zip(PAUSE_BUTTONS, PAUSE_ACTIONS)
         else:
-            regions = SIDE_BUTTONS
-            actions = self.side_actions(completed, mode == "replay")
-        for index, (region, action) in enumerate(zip(regions, actions)):
+            controls = self.controls(completed, mode == "replay")
+        for index, (region, action) in enumerate(controls):
             if region.collidepoint(position):
                 return action, index
         return None
@@ -77,42 +76,44 @@ class PlayView:
         renderer = front.renderer
         canvas = renderer.canvas
         tr = renderer.tr
-        front.draw_background()
-        self.label_fit(tr(level.id), 33, 30, 680, 30)
+        front.draw_background(f"{level.id}.jpg")
+        canvas.rect((17, 32, 33), (28, 22, 368, 46), border_radius=9)
+        canvas.rect((61, 86, 76), (28, 22, 368, 46), 1, border_radius=9)
+        self.label_fit(tr(level.id), 42, 28, 339, 25)
         draw_board(front, BOARD, level, state)
-        canvas.rect((22, 40, 38), SIDE, border_radius=12)
-        canvas.rect((65, 92, 80), SIDE, 1, border_radius=12)
-        for y in (192, 325):
-            canvas.line((58, 83, 74), (750, y), (913, y))
-        front.text("steps", (750, 105), 17, MUTED)
-        front.label(str(state.steps), (749, 130), 38, GOLD)
-        front.text("goal_progress", (750, 209), 17, MUTED)
+        canvas.rect((17, 32, 33), STAT_BAR, border_radius=9)
+        canvas.rect((61, 86, 76), STAT_BAR, 1, border_radius=9)
+        canvas.line((58, 83, 74), (105, 584), (105, 616))
+        front.text("steps", (40, 578), 14, MUTED)
+        front.label(str(state.steps), (40, 596), 18, GOLD)
+        front.text("goal_progress", (117, 578), 14, MUTED)
         placed = len(level.goals & state.boxes)
         total = len(level.goals)
-        front.label(f"{placed} / {total}", (749, 234), 32, TEAL)
-        canvas.rect((12, 28, 28), (750, 287, 161, 9), border_radius=4)
+        front.label(f"{placed} / {total}", (117, 596), 18, TEAL)
+        canvas.rect((9, 20, 21), (182, 606, 65, 5), border_radius=2)
         if placed:
-            canvas.rect(TEAL, (750, 287, round(161 * placed / total), 9), border_radius=4)
+            canvas.rect(TEAL, (182, 606, round(65 * placed / total), 5), border_radius=2)
         completed = is_completed(level, state)
         replaying = mode == "replay"
-        for rect, action in zip(SIDE_BUTTONS, self.side_actions(completed, replaying)):
+        for rect, action in self.controls(completed, replaying):
             icon = {"pause": "pause", "restart": "resume", "replay": "resume", "back": "back"}[action]
             front.button(rect, tr(action), icon, action == "pause")
+        status, color = None, MUTED
         if completed:
             status = "replay_finished" if replaying else "win"
             if not replaying and message:
                 status = "save_failed" if message[1] == TEXT["save_failed"][2] else "saved"
-            self.wrap(tr(status), 750, 539, 162, 15, TEAL)
+            color = TEAL
         elif blocked:
-            self.wrap(tr("step_limit" if state.steps >= MAX_STEPS else "blocked"),
-                      750, 539, 162, 15, GOLD)
+            status, color = ("step_limit" if state.steps >= MAX_STEPS else "blocked"), GOLD
         elif message:
             status = next((key for key in ("restarted", "undone", "no_undo")
                            if TEXT[key][2] == message[1]), None)
-            if status:
-                self.wrap(tr(status), 750, 539, 162, 15)
         elif replaying:
-            front.text("playing_replay", (750, 539), 17, TEAL)
+            status, color = "playing_replay", TEAL
+        if status:
+            canvas.rect((17, 32, 33), (269, 576, 189, 48), border_radius=9)
+            self.wrap(tr(status), 279, 578, 169, 12, color)
         if mode in {"paused", "help"}:
             self.draw_overlay(mode, focus, prefs)
 

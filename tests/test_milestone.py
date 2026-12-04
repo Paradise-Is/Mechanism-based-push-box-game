@@ -13,7 +13,7 @@ from game.home import FrontScreen
 from game.input import command_for_key
 from game.levels import LevelError, load_level, parse_level
 from game.models import Direction
-from game.play_view import HELP_BACK, PAUSE_BUTTONS, SIDE_BUTTONS
+from game.play_view import HELP_BACK, PAUSE_BUTTONS, PAUSE_CONTROL
 from game.preferences import Preferences
 from game.rules import apply_move, create_initial_state, is_completed
 from game.settings import LEVELS_DIR
@@ -125,7 +125,7 @@ class MilestoneTests(unittest.TestCase):
             return pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)
 
         def events():
-            yield [click(SIDE_BUTTONS[0])]
+            yield [click(PAUSE_CONTROL)]
             check("paused")
             yield [click(PAUSE_BUTTONS[1]), pygame.event.Event(pygame.KEYDOWN, key=pygame.K_r)]
             check("help")

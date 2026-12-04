@@ -138,10 +138,12 @@ def player(tile):
 def draw_board(front, frame, level, state):
     """按地形、机关、动态对象、联动编号的次序绘制。"""
     canvas = front.renderer.canvas
-    canvas.rect((13, 26, 27), frame, border_radius=14)
-    size = max(1, min(65, (frame.w - 28) // level.width, (frame.h - 28) // level.height))
+    size = max(1, min(72, (frame.w - 24) // level.width, (frame.h - 24) // level.height))
     left = frame.centerx - size * level.width // 2
     top = frame.centery - size * level.height // 2
+    surround = (left - 12, top - 12, size * level.width + 24, size * level.height + 24)
+    canvas.rect((9, 20, 21), surround, border_radius=12)
+    canvas.rect((82, 109, 96), surround, 1, border_radius=12)
 
     def tile_for(position):
         """用地图坐标定位一个图元。"""

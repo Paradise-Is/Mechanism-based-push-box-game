@@ -82,7 +82,7 @@ TEXT = {
     "replay_finished": ("回放结束，已停留在通关局面。", "重播結束，已停留在通關畫面。", "Replay finished. Final position shown.", "リプレイが終了しました。クリア時の盤面です。"),
     "win": ("通关成功！", "過關成功！", "Level complete!", "ステージクリア！"),
     "saved": ("通关成功！回放已保存。", "過關成功！重播已儲存。", "Level complete! Replay saved.", "ステージクリア！リプレイを保存しました。"),
-    "save_failed": ("通关成功！本次新回放保存失败，旧记录保留。", "過關成功！新重播儲存失敗，保留原紀錄。", "Level complete! New replay save failed; previous record kept.", "ステージクリア！保存に失敗したため、以前の記録を保持しました。"),
+    "save_failed": ("通关成功！本次新回放保存失败，旧记录保留。", "過關成功！新重播儲存失敗，保留原紀錄。", "Level complete! New replay save failed; previous record kept.", "クリア！保存に失敗。以前の記録を保持。"),
     "restarted": ("已重开，步数和本轮历史已清空。", "已重玩，步數與本局紀錄已清除。", "Restarted. Steps and history cleared.", "最初からやり直しました。手数と履歴を消去しました。"),
     "undone": ("已撤销上一步。", "已復原上一步。", "Last move undone.", "一手戻しました。"),
     "no_undo": ("当前没有可撤销的操作。", "目前沒有可復原的操作。", "No moves to undo.", "戻せる操作がありません。"),
