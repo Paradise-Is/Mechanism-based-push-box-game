@@ -9,9 +9,12 @@ from unittest.mock import patch
 import pygame
 
 from game.app import Session, run
+from game.home import FrontScreen
 from game.input import command_for_key
 from game.levels import LevelError, load_level, parse_level
 from game.models import Direction
+from game.play_view import HELP_BACK, PAUSE_BUTTONS, SIDE_BUTTONS
+from game.preferences import Preferences
 from game.rules import apply_move, create_initial_state, is_completed
 from game.settings import LEVELS_DIR
 
@@ -104,6 +107,45 @@ class MilestoneTests(unittest.TestCase):
         ):
             run()
         stop_text_input.assert_called_once_with()
+
+    def test_mouse_pause_help_home_and_resume_preserve_the_run(self):
+        """通过真实按钮区域验证暂停期间棋盘、门和历史一起保留。"""
+        session = Session(selected_level=1, replay_dir=self.replay_dir)
+        session.handle("start")
+        session.handle(Direction.RIGHT)
+        snapshot, actions = session.state, tuple(session.history.actions)
+        self.assertTrue(snapshot.open_doors)
+
+        def check(mode):
+            self.assertEqual(session.mode, mode)
+            self.assertIs(session.state, snapshot)
+            self.assertEqual(tuple(session.history.actions), actions)
+
+        def click(rect):
+            return pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=rect.center)
+
+        def events():
+            yield [click(SIDE_BUTTONS[0])]
+            check("paused")
+            yield [click(PAUSE_BUTTONS[1]), pygame.event.Event(pygame.KEYDOWN, key=pygame.K_r)]
+            check("help")
+            yield [click(HELP_BACK)]
+            check("paused")
+            yield [click(PAUSE_BUTTONS[2])]
+            check("home")
+            self.assertTrue(session.paused)
+            yield [click(FrontScreen.rows()[1])]
+            check("play")
+            self.assertFalse(session.paused)
+            yield [pygame.event.Event(pygame.QUIT)]
+
+        with (
+            patch("game.app.Session", return_value=session),
+            patch("game.app.Preferences.load", return_value=Preferences()),
+            patch("game.app._display", side_effect=lambda *_: pygame.display.set_mode((960, 640))),
+            patch("pygame.event.get", side_effect=events()),
+        ):
+            run()
 
 
 if __name__ == "__main__":

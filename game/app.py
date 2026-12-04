@@ -12,6 +12,7 @@ from game.input import command_for_key
 from game.level_select import LevelSelect
 from game.levels import LEVEL_TITLES, LevelError, load_level
 from game.models import Direction, GameState, Level
+from game.play_view import PAUSE_ACTIONS, PlayView
 from game.preferences import DEFAULT_KEYS, PREFERENCES_PATH, Preferences
 from game.renderer import Renderer
 from game.replay import Playback, ReplayError, load_replay, save_replay
@@ -36,6 +37,7 @@ class Session:
     selected_level: int = 1
     front_focus: int = 0
     paused: bool = False
+    pause_focus: int = 0
 
     def update(self, elapsed_ms: int) -> None:
         """回放由主循环计时推进，方向输入与历史记录保持隔离。"""
@@ -59,12 +61,30 @@ class Session:
         """返回是否继续运行；返回选关后重新进入会重新加载初态。"""
         if self.mode == "home":
             return self.handle_front(command)
+        if self.mode == "help":
+            if command in {"back", "pause", "start"}:
+                self.mode = "paused"
+            return True
+        if self.mode == "paused":
+            if command in (Direction.UP, Direction.DOWN):
+                offset = -1 if command == Direction.UP else 1
+                self.pause_focus = (self.pause_focus + offset) % len(PAUSE_ACTIONS)
+                return True
+            if command == "start":
+                command = PAUSE_ACTIONS[self.pause_focus]
+            if command == "home":
+                self.mode, self.paused, self.front_focus = "home", True, 1
+            elif command == "help":
+                self.mode = "help"
+            elif command in {"resume", "pause", "back"}:
+                self.mode, self.paused = "play", False
+            return True
         if (
             command == "pause" and self.mode == "play"
             and self.level is not None and self.state is not None
             and not is_completed(self.level, self.state)
         ):
-            self.mode, self.paused, self.front_focus = "home", True, 1
+            self.mode, self.pause_focus = "paused", 0
             return True
         if (
             self.mode in {"menu", "error"} and type(command) is int
@@ -160,6 +180,8 @@ class Session:
 
 def _key_command(key, mode, prefs):
     """在游玩模式使用玩家绑定，界面导航始终可用。"""
+    if mode in {"paused", "help"} and key in prefs.keys("pause"):
+        return "pause"
     if mode in {"play", "replay"}:
         for action in DEFAULT_KEYS:
             if key in prefs.keys(action):
@@ -232,6 +254,7 @@ def run(*, smoke_test: bool = False) -> None:
         pygame.display.set_caption(renderer.tr("title"))
         front = FrontScreen(renderer)
         level_select = LevelSelect(front)
+        play_view = PlayView(front)
         settings = SettingsPanel(front)
         session = Session(mode="menu" if smoke_test else "home")
         if smoke_test:
@@ -297,6 +320,17 @@ def run(*, smoke_test: bool = False) -> None:
                             command = Direction.RIGHT
                         else:
                             command = hit
+                elif session.mode in {"play", "replay", "paused", "help"} and (
+                    clicked or event.type == pygame.MOUSEMOTION
+                ):
+                    completed = is_completed(session.level, session.state)
+                    hit = play_view.hit(position, session.mode, completed)
+                    if hit is not None:
+                        action, focus = hit
+                        if session.mode == "paused":
+                            session.pause_focus = focus
+                        if clicked:
+                            command = action
                 if command is None:
                     continue
                 running = session.handle(command)
@@ -318,8 +352,9 @@ def run(*, smoke_test: bool = False) -> None:
             elif session.mode == "error":
                 renderer.error(session.error, session.replay_error)
             else:
-                renderer.game(session.level, session.state, session.blocked, session.message,
-                              replaying=session.mode == "replay", prefs=prefs)
+                play_view.draw(session.level, session.state, prefs, mode=session.mode,
+                               blocked=session.blocked, message=session.message,
+                               focus=session.pause_focus)
             if viewport.size != display.get_size():
                 display.fill((9, 16, 17))
             display.blit(renderer.canvas.surface, viewport)
