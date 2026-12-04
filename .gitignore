@@ -15,6 +15,7 @@ dist/
 Thumbs.db
 # Generated local replay data
 data/replays/
+data/preferences.json
 *.log
 .env
 .env.*

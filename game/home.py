@@ -6,10 +6,6 @@ import pygame
 from game.settings import ASSETS_DIR
 
 HOME_ACTIONS = ("choose", "resume", "settings", "quit")
-LABELS = (
-    ("开始游戏", "Start game"), ("继续游戏", "Continue"),
-    ("设置", "Settings"), ("退出游戏", "Quit game"),
-)
 INK = (240, 233, 213)
 MUTED = (151, 172, 163)
 GOLD = (246, 193, 105)
@@ -43,6 +39,10 @@ class FrontScreen:
         font = self.renderer.font_at(size, language)
         self.screen.blit(font.render(label, True, color), position)
 
+    def text(self, key, position, size=22, color=INK):
+        """绘制已翻译的菜单文本。"""
+        self.label(self.renderer.tr(key), position, size, color)
+
     def draw_background(self):
         """复用缓存的工坊场景。"""
         self.screen.blit(self.background, (0, 0))
@@ -52,14 +52,17 @@ class FrontScreen:
         self.draw_background()
         pygame.draw.rect(self.screen, GOLD, (52, 102, 35, 3), border_radius=1)
         pygame.draw.circle(self.screen, GOLD, (96, 103), 2)
-        top, bottom = (
-            ("机关联动", "推箱子") if self.renderer.chinese else ("MECHANISM", "PUSH BOX")
-        )
+        top, bottom = {
+            "zh-CN": ("机关联动", "推箱子"),
+            "zh-TW": ("機關聯動", "推箱子"),
+            "en": ("MECHANISM", "PUSH BOX"),
+            "ja": ("からくり", "倉庫番"),
+        }[self.renderer.language]
         self.label(top, (50, 119), 54)
         self.label(bottom, (50, 178), 54, GOLD)
         for index, (rect, action) in enumerate(zip(self.rows(), HOME_ACTIONS)):
             disabled = action == "resume" and not can_resume
-            self.button(rect, LABELS[index][0 if self.renderer.chinese else 1], action, focus == index and not disabled,
+            self.button(rect, self.renderer.tr(action), action, focus == index and not disabled,
                         disabled)
 
     def button(self, rect, labels, action, active, disabled=False):

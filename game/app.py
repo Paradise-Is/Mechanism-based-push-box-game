@@ -1,4 +1,5 @@
 """主循环协调游玩、选关与加载错误，游戏规则统一交给 rules。"""
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,10 +10,12 @@ from game.home import HOME_ACTIONS, FrontScreen
 from game.input import command_for_key
 from game.levels import LEVEL_TITLES, LevelError, load_level
 from game.models import Direction, GameState, Level
+from game.preferences import DEFAULT_KEYS, PREFERENCES_PATH, Preferences
 from game.renderer import Renderer
 from game.replay import Playback, ReplayError, load_replay, save_replay
 from game.rules import is_completed
-from game.settings import FPS, LEVELS_DIR, REPLAYS_DIR, WINDOW_SIZE, WINDOW_TITLE
+from game.settings import FPS, LEVELS_DIR, REPLAYS_DIR, WINDOW_SIZE
+from game.settings_panel import SettingsPanel
 
 
 @dataclass
@@ -151,16 +154,64 @@ class Session:
         return True
 
 
+def _key_command(key, mode, prefs):
+    """在游玩模式使用玩家绑定，界面导航始终可用。"""
+    if mode in {"play", "replay"}:
+        for action in DEFAULT_KEYS:
+            if key in prefs.keys(action):
+                return Direction(action) if action in {"up", "down", "left", "right"} else action
+        return None
+    if mode in {"menu", "error"}:
+        if key in prefs.keys("replay"):
+            return "replay"
+        if key == pygame.K_p:
+            return None
+    return command_for_key(key)
+
+
+def _display(fullscreen):
+    """切换窗口或桌面分辨率全屏。"""
+    return pygame.display.set_mode((0, 0), pygame.FULLSCREEN) if fullscreen else (
+        pygame.display.set_mode(WINDOW_SIZE)
+    )
+
+
+def _viewport(display):
+    """保持 3:2 游戏画面比例，绘制与鼠标命中共用视口。"""
+    width, height = display.get_size()
+    scale = min(width / WINDOW_SIZE[0], height / WINDOW_SIZE[1])
+    size = tuple(max(1, round(base * scale)) for base in WINDOW_SIZE)
+    return pygame.Rect(((width - size[0]) // 2, (height - size[1]) // 2), size)
+
+
+def _pointer_position(position, viewport):
+    """把显示坐标还原为布局坐标，视口外的黑边不参与点击。"""
+    if viewport.collidepoint(position):
+        x, y = position[0] - viewport.x, position[1] - viewport.y
+        return (int((x + 0.5) * WINDOW_SIZE[0] / viewport.width),
+                int((y + 0.5) * WINDOW_SIZE[1] / viewport.height))
+    return None
+
+
 def run(*, smoke_test: bool = False) -> None:
-    """启动后展示首页，输入进入选关、暂停恢复或退出。"""
+    """正常启动显示首页，单帧检查直接验证关卡载入。"""
     pygame.display.init()
     pygame.font.init()
     try:
-        screen = pygame.display.set_mode(WINDOW_SIZE)
+        prefs = Preferences() if smoke_test else Preferences.load(PREFERENCES_PATH)
+        try:
+            display = _display(prefs.fullscreen)
+        except pygame.error:
+            prefs.fullscreen = False
+            display = _display(False)
+        viewport = _viewport(display)
         pygame.key.stop_text_input()
-        pygame.display.set_caption(WINDOW_TITLE)
+        screen = pygame.Surface(WINDOW_SIZE)
         renderer = Renderer(screen)
+        renderer.language = prefs.language
+        pygame.display.set_caption(renderer.tr("title"))
         front = FrontScreen(renderer)
+        settings = SettingsPanel(front)
         session = Session(mode="menu" if smoke_test else "home")
         if smoke_test:
             session.handle("start")
@@ -172,42 +223,69 @@ def run(*, smoke_test: bool = False) -> None:
                 if event.type == pygame.QUIT:
                     running = False
                     break
+                clicked = event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                position = None
+                if clicked or event.type == pygame.MOUSEMOTION:
+                    position = _pointer_position(event.pos, viewport)
                 if session.mode == "settings":
-                    if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    before = deepcopy(prefs)
+                    result = None
+                    if event.type == pygame.KEYDOWN:
+                        result = settings.handle_key(event.key, prefs)
+                    elif clicked and position is not None:
+                        result = settings.click(position, prefs)
+                    if result == "back":
                         session.mode, session.front_focus = "home", 2
+                    if before.fullscreen != prefs.fullscreen:
+                        try:
+                            display = _display(prefs.fullscreen)
+                        except pygame.error:
+                            prefs.fullscreen = before.fullscreen
+                            display = _display(prefs.fullscreen)
+                            settings.notice = "video_failed"
+                        viewport = _viewport(display)
+                    if prefs != before:
+                        try:
+                            prefs.save(PREFERENCES_PATH)
+                        except OSError:
+                            settings.notice = "load_prefs_failed"
                     continue
                 command = None
                 if event.type == pygame.KEYDOWN:
-                    command = command_for_key(event.key)
-                elif session.mode == "home" and (
-                    event.type == pygame.MOUSEMOTION
-                    or event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
-                ):
-                    hit = front.hit(event.pos, session.paused)
+                    command = _key_command(event.key, session.mode, prefs)
+                elif session.mode == "home" and position is not None:
+                    hit = front.hit(position, session.paused)
                     if hit is not None:
                         session.front_focus = hit[0]
-                        if event.type == pygame.MOUSEBUTTONDOWN:
+                        if clicked:
                             command = hit[1]
-                if command is not None:
-                    running = session.handle(command)
-                    if not running:
-                        break
+                if command is None:
+                    continue
+                running = session.handle(command)
+                if not running:
+                    break
             if not running:
                 break
             session.update(elapsed_ms)
+            if renderer.language != prefs.language:
+                renderer.language = prefs.language
+                pygame.display.set_caption(renderer.tr("title"))
             if session.mode == "home":
                 front.draw(session.front_focus, session.paused)
             elif session.mode == "settings":
-                front.draw_background()
-                renderer.text("设置", "Settings", 110, title=True)
-                renderer.text("Esc：返回首页", "Esc: Back to title", 190)
+                settings.draw(prefs)
             elif session.mode == "menu":
-                renderer.menu(session.selected_level)
+                renderer.menu(session.selected_level, prefs)
             elif session.mode == "error":
                 renderer.error(session.error, session.replay_error)
             else:
                 renderer.game(session.level, session.state, session.blocked, session.message,
-                              replaying=session.mode == "replay")
+                              replaying=session.mode == "replay", prefs=prefs)
+            if viewport.size == WINDOW_SIZE:
+                display.blit(screen, viewport)
+            else:
+                display.fill((9, 16, 17))
+                display.blit(pygame.transform.smoothscale(screen, viewport.size), viewport)
             pygame.display.flip()
             if smoke_test:
                 if session.mode == "error":
