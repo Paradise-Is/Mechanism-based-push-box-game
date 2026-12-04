@@ -2,6 +2,7 @@
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
+from sys import platform
 
 import pygame
 
@@ -169,10 +170,21 @@ def _key_command(key, mode, prefs):
     return command_for_key(key)
 
 
-def _display(fullscreen):
-    """切换窗口或桌面分辨率全屏。"""
+def _enable_windows_dpi():
+    """在创建窗口前启用每屏 DPI 感知，避免 Windows 额外放大位图。"""
+    if platform == "win32":
+        from ctypes import c_void_p, windll
+
+        try:
+            windll.user32.SetProcessDpiAwarenessContext(c_void_p(-4))
+        except AttributeError:
+            windll.user32.SetProcessDPIAware()
+
+
+def _display(fullscreen, window_size):
+    """全屏使用桌面分辨率，窗口保留可拖动调整的实际尺寸。"""
     return pygame.display.set_mode((0, 0), pygame.FULLSCREEN) if fullscreen else (
-        pygame.display.set_mode(WINDOW_SIZE)
+        pygame.display.set_mode(window_size, pygame.RESIZABLE)
     )
 
 
@@ -195,19 +207,22 @@ def _pointer_position(position, viewport):
 
 def run(*, smoke_test: bool = False) -> None:
     """正常启动显示首页，单帧检查直接验证关卡载入。"""
+    _enable_windows_dpi()
     pygame.display.init()
     pygame.font.init()
     try:
         prefs = Preferences() if smoke_test else Preferences.load(PREFERENCES_PATH)
+        desktop = pygame.display.get_desktop_sizes()[0]
+        scale = min(1.5, *(0.9 * available / base for available, base in zip(desktop, WINDOW_SIZE)))
+        window_size = WINDOW_SIZE if smoke_test else tuple(round(base * scale) for base in WINDOW_SIZE)
         try:
-            display = _display(prefs.fullscreen)
+            display = _display(prefs.fullscreen, window_size)
         except pygame.error:
             prefs.fullscreen = False
-            display = _display(False)
+            display = _display(False, window_size)
         viewport = _viewport(display)
         pygame.key.stop_text_input()
-        screen = pygame.Surface(WINDOW_SIZE)
-        renderer = Renderer(screen)
+        renderer = Renderer(pygame.Surface(viewport.size))
         renderer.language = prefs.language
         pygame.display.set_caption(renderer.tr("title"))
         front = FrontScreen(renderer)
@@ -219,7 +234,12 @@ def run(*, smoke_test: bool = False) -> None:
         running = True
         while running:
             elapsed_ms = clock.tick(FPS)
-            for event in pygame.event.get():
+            events = pygame.event.get()
+            display = pygame.display.get_surface()
+            viewport = _viewport(display)
+            if not prefs.fullscreen:
+                window_size = display.get_size()
+            for event in events:
                 if event.type == pygame.QUIT:
                     running = False
                     break
@@ -238,10 +258,10 @@ def run(*, smoke_test: bool = False) -> None:
                         session.mode, session.front_focus = "home", 2
                     if before.fullscreen != prefs.fullscreen:
                         try:
-                            display = _display(prefs.fullscreen)
+                            display = _display(prefs.fullscreen, window_size)
                         except pygame.error:
                             prefs.fullscreen = before.fullscreen
-                            display = _display(prefs.fullscreen)
+                            display = _display(prefs.fullscreen, window_size)
                             settings.notice = "video_failed"
                         viewport = _viewport(display)
                     if prefs != before:
@@ -267,6 +287,7 @@ def run(*, smoke_test: bool = False) -> None:
             if not running:
                 break
             session.update(elapsed_ms)
+            renderer.resize(viewport.size)
             if renderer.language != prefs.language:
                 renderer.language = prefs.language
                 pygame.display.set_caption(renderer.tr("title"))
@@ -281,11 +302,9 @@ def run(*, smoke_test: bool = False) -> None:
             else:
                 renderer.game(session.level, session.state, session.blocked, session.message,
                               replaying=session.mode == "replay", prefs=prefs)
-            if viewport.size == WINDOW_SIZE:
-                display.blit(screen, viewport)
-            else:
+            if viewport.size != display.get_size():
                 display.fill((9, 16, 17))
-                display.blit(pygame.transform.smoothscale(screen, viewport.size), viewport)
+            display.blit(renderer.canvas.surface, viewport)
             pygame.display.flip()
             if smoke_test:
                 if session.mode == "error":

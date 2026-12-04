@@ -114,16 +114,16 @@ class SettingsPanel:
     def draw(self, prefs):
         """显示当前值、默认按键和仅在设置页出现的操作说明。"""
         front = self.front
-        screen = front.screen
+        screen = front.renderer.canvas
         front.draw_background()
-        pygame.draw.rect(screen, (11, 21, 22), PANEL.move(0, 4), border_radius=13)
-        pygame.draw.rect(screen, (23, 39, 38), PANEL, border_radius=13)
-        pygame.draw.rect(screen, (65, 92, 80), PANEL, 1, border_radius=13)
+        screen.rect((11, 21, 22), PANEL.move(0, 4), border_radius=13)
+        screen.rect((23, 39, 38), PANEL, border_radius=13)
+        screen.rect((65, 92, 80), PANEL, 1, border_radius=13)
         front.text("settings", (52, 91), 33, GOLD)
-        pygame.draw.line(screen, (65, 92, 80), (53, 147), (249, 147))
+        screen.line((65, 92, 80), (53, 147), (249, 147))
         category = CATEGORIES[self.category]
         badge = pygame.Rect(300, 117, 33, 33)
-        pygame.draw.rect(screen, (42, 67, 59), badge, border_radius=6)
+        screen.rect((42, 67, 59), badge, border_radius=6)
         front.icon(category, badge.center, TEAL, size=20)
         front.text(category, (345, 115), 25)
         for index, item in enumerate(CATEGORIES):
@@ -133,16 +133,16 @@ class SettingsPanel:
         for index, item in enumerate(self.items):
             rect = self.row(index)
             selected = index == self.focus
-            pygame.draw.rect(screen, (48, 62, 52) if selected else (29, 47, 44),
+            screen.rect((48, 62, 52) if selected else (29, 47, 44),
                              rect, border_radius=7)
             if selected:
-                pygame.draw.rect(screen, (151, 126, 76), rect, 1, border_radius=7)
-                pygame.draw.rect(screen, GOLD, (rect.x, rect.centery-8, 3, 16), border_radius=2)
+                screen.rect((151, 126, 76), rect, 1, border_radius=7)
+                screen.rect(GOLD, (rect.x, rect.centery-8, 3, 16), border_radius=2)
             if category == "language":
                 front.label(LANGUAGE_NAMES[index], (rect.x+12, rect.y+13), 22, language=item)
                 if item == prefs.language:
                     check = pygame.Rect(rect.right-41, rect.centery-13, 26, 26)
-                    pygame.draw.rect(screen, (58, 90, 72), check, border_radius=6)
+                    screen.rect((58, 90, 72), check, border_radius=6)
                     front.icon("check", check.center, TEAL, size=18)
                 continue
             size = 16 if category == "keys" else 22
@@ -150,9 +150,9 @@ class SettingsPanel:
             if category == "sound":
                 value = getattr(prefs, item)
                 slider_end = 612 + round(242 * value / 100)
-                pygame.draw.line(screen, (75, 99, 91), (612, rect.centery), (854, rect.centery), 4)
-                pygame.draw.line(screen, GOLD, (612, rect.centery), (slider_end, rect.centery), 4)
-                pygame.draw.circle(screen, GOLD, (slider_end, rect.centery), 6)
+                screen.line((75, 99, 91), (612, rect.centery), (854, rect.centery), 4)
+                screen.line(GOLD, (612, rect.centery), (slider_end, rect.centery), 4)
+                screen.circle(GOLD, (slider_end, rect.centery), 6)
                 front.label(f"{value}%", (552, rect.y+15), 18)
             elif category == "video":
                 current = front.renderer.tr("fullscreen" if prefs.fullscreen else "windowed")
@@ -162,13 +162,13 @@ class SettingsPanel:
                 default = front.renderer.tr("default")
                 front.label(f"{default}  {key_label(DEFAULT_KEYS[item])}", (536, rect.y+5), 16, MUTED)
                 key_font = front.renderer.font_at(16)
-                key_width = min(143, key_font.size(current)[0] + 20)
+                key_width = min(143, round(key_font.size(current)[0] / screen.scale) + 20)
                 keycap = pygame.Rect(rect.right-key_width-12, rect.y+3, key_width, rect.h-6)
-                pygame.draw.rect(screen, (17, 31, 30), keycap, border_radius=5)
-                pygame.draw.rect(screen, (68, 88, 73), keycap, 1, border_radius=5)
-                while key_font.size(current)[0] > keycap.w-12:
+                screen.rect((17, 31, 30), keycap, border_radius=5)
+                screen.rect((68, 88, 73), keycap, 1, border_radius=5)
+                while key_font.size(current)[0] > screen.pixels(keycap.w-12):
                     current = current[:-1]
-                front.label(current, (keycap.centerx-key_font.size(current)[0]/2,
+                front.label(current, (keycap.centerx-key_font.size(current)[0]/screen.scale/2,
                                       rect.y+5), 16, GOLD)
         notice = self.notice
         if not notice:
