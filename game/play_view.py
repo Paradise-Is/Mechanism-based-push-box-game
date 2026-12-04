@@ -2,6 +2,7 @@
 import pygame
 
 from game.board_view import draw_board
+from game.challenge import clock_text
 from game.home import GOLD, INK, MUTED, TEAL
 from game.localization import TEXT
 from game.rules import is_completed
@@ -68,7 +69,7 @@ class PlayView:
         return y + font.get_linesize() / renderer.canvas.scale
 
     def draw(self, level, state, prefs, *, mode, blocked, message, focus,
-             result_status="", can_replay=False, replay_finished=False):
+             result_status="", can_replay=False, replay_finished=False, challenge=None):
         """绘制关卡、进度和必要反馈，再绘制暂停页面。"""
         front = self.front
         renderer = front.renderer
@@ -83,7 +84,8 @@ class PlayView:
         canvas.rect((61, 86, 76), STAT_BAR, 1, border_radius=9)
         canvas.line((58, 83, 74), (105, 584), (105, 616))
         front.text("steps", (40, 578), 14, MUTED)
-        front.label(str(state.steps), (40, 596), 18, GOLD)
+        steps = f"{challenge.steps_used}/{challenge.limits.steps}" if challenge else str(state.steps)
+        self.label_fit(steps, 40, 596, 61, 18, GOLD)
         front.text("goal_progress", (117, 578), 14, MUTED)
         placed = len(level.goals & state.boxes)
         total = len(level.goals)
@@ -91,9 +93,15 @@ class PlayView:
         canvas.rect((9, 20, 21), (182, 606, 65, 5), border_radius=2)
         if placed:
             canvas.rect(TEAL, (182, 606, round(65 * placed / total), 5), border_radius=2)
+        if challenge is not None:
+            canvas.rect((17, 32, 33), (269, 576, 124, 48), border_radius=9)
+            canvas.rect((61, 86, 76), (269, 576, 124, 48), 1, border_radius=9)
+            front.text("time_left", (281, 578), 14, MUTED)
+            seconds = (challenge.remaining_ms + 999) // 1000
+            front.label(clock_text(seconds), (281, 596), 18, GOLD if seconds <= 10 else TEAL)
         replaying = mode == "replay"
         if mode == "result":
-            self.draw_result(level, state, placed, total, result_status, can_replay, focus)
+            self.draw_result(level, state, placed, total, result_status, can_replay, focus, challenge)
             return
         action = "back" if replaying else "pause"
         front.button(PAUSE_CONTROL, tr(action), action, action == "pause")
@@ -108,10 +116,11 @@ class PlayView:
         elif replaying:
             status, color = "playing_replay", TEAL
         if status:
-            canvas.rect((17, 32, 33), (269, 576, 189, 48), border_radius=9)
-            self.wrap(tr(status), 279, 578, 169, 12, color)
+            x = 403 if challenge else 269
+            canvas.rect((17, 32, 33), (x, 576, 189, 48), border_radius=9)
+            self.wrap(tr(status), x + 10, 578, 169, 12, color)
         if mode in {"paused", "help"}:
-            self.draw_overlay(mode, focus, prefs)
+            self.draw_overlay(mode, focus, prefs, challenge)
 
     def dim_board(self):
         """让棋盘在弹窗背后保持可见。"""
@@ -122,7 +131,7 @@ class PlayView:
             self.shade.fill((7, 15, 16, 183))
         canvas.surface.blit(self.shade, (0, 0))
 
-    def draw_result(self, level, state, placed, total, status, can_replay, focus):
+    def draw_result(self, level, state, placed, total, status, can_replay, focus, challenge):
         """用同一块结算面板呈现成功和失败。"""
         self.dim_board()
         front = self.front
@@ -139,17 +148,24 @@ class PlayView:
         front.text("win" if completed else "round_failed", (211, 112), 29, accent)
         self.label_fit(tr(level.id), 212, 154, 532, 19)
 
-        for x, label, value in ((192, "steps", str(state.steps)),
-                                (486, "goal_progress", f"{placed} / {total}")):
-            canvas.rect((17, 32, 33), (x, 213, 282, 91), border_radius=9)
+        steps = f"{challenge.steps_used} / {challenge.limits.steps}" if challenge else str(state.steps)
+        metrics = [("steps", steps), ("goal_progress", f"{placed} / {total}")]
+        if challenge:
+            used = (challenge.limits.seconds * 1000 - challenge.remaining_ms) // 1000
+            metrics.append(("time_used", f"{clock_text(used)} / {clock_text(challenge.limits.seconds)}"))
+        width = (588 // len(metrics)) - 12
+        for index, (label, value) in enumerate(metrics):
+            x = 192 + index * (width + 12)
+            canvas.rect((17, 32, 33), (x, 213, width, 91), border_radius=9)
             front.text(label, (x + 16, 224), 16, MUTED)
-            front.label(value, (x + 16, 249), 28, accent)
-        canvas.rect((9, 20, 21), (595, 273, 148, 6), border_radius=3)
+            self.label_fit(value, x + 16, 249, width - 32, 28, accent)
+        bar_x, bar_width = 204 + width + 28, width - 56
+        canvas.rect((9, 20, 21), (bar_x, 289, bar_width, 5), border_radius=2)
         if placed:
-            canvas.rect(accent, (595, 273, round(148 * placed / total), 6), border_radius=3)
+            canvas.rect(accent, (bar_x, 289, round(bar_width * placed / total), 5), border_radius=2)
         self.wrap(tr(status), 192, 324, 572, 16, INK)
         if not completed:
-            self.wrap(tr("round_replay"), 192, 364, 572, 14)
+            self.wrap(tr("round_replay" if can_replay else "no_round_moves"), 192, 364, 572, 14)
         elif status == "save_failed":
             self.wrap(tr("previous_replay" if can_replay else "no_result_replay"),
                       192, 364, 572, 14)
@@ -160,7 +176,7 @@ class PlayView:
             label = "retry_round" if action == "restart" else action
             front.button(rect, tr(label), icon, index == focus and not disabled, disabled)
 
-    def draw_overlay(self, mode, focus, prefs):
+    def draw_overlay(self, mode, focus, prefs, challenge):
         """暂停时遮暗棋盘，说明页集中呈现操作和机关规则。"""
         self.dim_board()
         front = self.front
@@ -189,4 +205,6 @@ class PlayView:
                      f"{renderer.tr('restart')}: {key_label(prefs.keys('restart'))}    "
                      f"{renderer.tr('pause')}: {key_label(prefs.keys('pause'))}"):
             y = self.wrap(text, 202, y, 550, 15) + 6
+        if challenge:
+            self.wrap(renderer.tr("challenge_undo"), 202, y + 4, 550, 14)
         front.button(HELP_BACK, renderer.tr("back_to_pause"), "back", True)

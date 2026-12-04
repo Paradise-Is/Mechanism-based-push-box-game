@@ -6,6 +6,7 @@ from sys import platform
 
 import pygame
 
+from game.challenge import CHALLENGE_LIMITS, ChallengeRun
 from game.history import History
 from game.home import HOME_ACTIONS, FrontScreen
 from game.input import command_for_key
@@ -41,18 +42,29 @@ class Session:
     result_status: str = ""
     result_replay: tuple[str, ...] | None = None
     result_focus: int = 0
+    challenge_selected: bool = False
+    challenge_run: ChallengeRun | None = None
+
+    def replay_folder(self, challenge: bool) -> Path:
+        """每种模式分别保留本关的通关记录。"""
+        return self.replay_dir / "challenge" if challenge else self.replay_dir
 
     def has_saved_replay(self) -> bool:
         """选关时检查当前页是否有可尝试读取的通关记录。"""
         level_id = f"level_{self.selected_level:02}"
         try:
-            return replay_path(level_id, self.replay_dir).is_file()
+            return replay_path(level_id, self.replay_folder(self.challenge_selected)).is_file()
         except (OSError, ReplayError):
             return False
 
     def update(self, elapsed_ms: int) -> None:
-        """回放由主循环计时推进，方向输入与历史记录保持隔离。"""
-        if self.mode == "replay" and self.playback is not None:
+        """只给实际游玩计时，回放使用独立的播放节奏。"""
+        if self.mode == "play" and self.challenge_run is not None:
+            run = self.challenge_run
+            run.remaining_ms = max(0, run.remaining_ms - max(0, elapsed_ms))
+            if run.remaining_ms == 0:
+                self.finish_round("time_limit")
+        elif self.mode == "replay" and self.playback is not None:
             try:
                 self.state = self.playback.update(elapsed_ms)
             except ReplayError as error:
@@ -61,7 +73,7 @@ class Session:
     def save_completion(self) -> bool:
         """仅在有效移动首次到达终局时保存，失败仍保留通关状态。"""
         try:
-            save_replay(self.level, self.history.actions, self.replay_dir)
+            save_replay(self.level, self.history.actions, self.replay_folder(self.challenge_run is not None))
             self.message = ("通关成功！回放已保存。", "Level complete! Replay saved.")
             return True
         except ReplayError as error:
@@ -80,7 +92,7 @@ class Session:
             self.result_replay = self.history.actions
             return
         try:
-            self.result_replay = load_replay(self.level, self.replay_dir)
+            self.result_replay = load_replay(self.level, self.replay_folder(self.challenge_run is not None))
         except ReplayError:
             self.result_replay = None
 
@@ -88,6 +100,10 @@ class Session:
         """返回是否继续运行；返回选关后重新进入会重新加载初态。"""
         if self.mode == "home":
             return self.handle_front(command)
+        if self.mode == "menu" and command in {"normal", "challenge", "toggle_challenge"}:
+            self.challenge_selected = (not self.challenge_selected if command == "toggle_challenge"
+                                       else command == "challenge")
+            return True
         if self.mode == "result":
             if command in (Direction.LEFT, Direction.RIGHT, Direction.UP, Direction.DOWN):
                 offset = -1 if command in (Direction.LEFT, Direction.UP) else 1
@@ -151,6 +167,7 @@ class Session:
             self.blocked, self.message = False, None
             self.playback = None
             self.result_replay = None
+            self.challenge_run = None
         elif command == "replay" and (
             self.mode in {"menu", "error", "result"}
         ):
@@ -158,13 +175,15 @@ class Session:
                 return True
             try:
                 level = self.level if self.mode == "result" else load_level(level_path)
-                actions = self.result_replay if self.mode == "result" else load_replay(level, self.replay_dir)
+                actions = (self.result_replay if self.mode == "result" else
+                           load_replay(level, self.replay_folder(self.challenge_selected)))
                 self.level, self.playback = level, Playback(level, actions)
                 self.state = self.playback.state
                 self.mode, self.blocked, self.message = "replay", False, None
                 self.paused = False
                 self.history.clear()
                 self.result_replay = None
+                self.challenge_run = None
             except (LevelError, ReplayError) as error:
                 if self.mode == "menu" and not self.has_saved_replay():
                     return True
@@ -173,6 +192,8 @@ class Session:
             try:
                 self.level = load_level(level_path)
                 self.state = self.history.restart(self.level)
+                limits = CHALLENGE_LIMITS[self.level.id] if self.challenge_selected else None
+                self.challenge_run = ChallengeRun(limits, limits.seconds * 1000) if limits else None
                 self.mode, self.blocked, self.error = "play", False, ""
                 self.paused = False
                 self.message = None
@@ -182,6 +203,9 @@ class Session:
         elif self.mode in {"play", "result"} and self.level is not None and self.state is not None:
             if command == "restart":
                 self.state = self.history.restart(self.level)
+                if self.challenge_run is not None:
+                    limits = self.challenge_run.limits
+                    self.challenge_run = ChallengeRun(limits, limits.seconds * 1000)
                 self.blocked = False
                 self.error = ""
                 self.message = ("已重开，步数和本轮历史已清空。", "Restarted. Steps and history cleared.")
@@ -198,9 +222,12 @@ class Session:
                 self.state, moved = self.history.move(self.level, previous, command)
                 self.blocked = not moved
                 self.message = None
+                run = self.challenge_run
+                if moved and run is not None:
+                    run.steps_used += 1
                 if is_completed(self.level, self.state):
                     self.finish_round("win")
-                elif self.state.steps >= MAX_STEPS:
+                elif self.state.steps >= MAX_STEPS or (run is not None and run.steps_used >= run.limits.steps):
                     self.finish_round("step_limit")
                 elif moved and self.state.boxes != previous.boxes:
                     if not self.state.boxes <= goal_reachable_cells(self.level):
@@ -222,6 +249,7 @@ class Session:
             self.mode = "menu"
         elif command == "resume" and self.paused:
             self.mode, self.paused = "play", False
+            self.challenge_selected = self.challenge_run is not None
         elif command == "settings":
             self.mode, self.front_focus = "settings", 0
         elif command in {"quit", "back"}:
@@ -249,6 +277,8 @@ def _key_command(key, mode, prefs):
             return "replay"
         if key == pygame.K_p:
             return None
+        if mode == "menu" and key == pygame.K_TAB:
+            return "toggle_challenge"
     return command_for_key(key)
 
 
@@ -320,6 +350,8 @@ def run(*, smoke_test: bool = False) -> None:
         running = True
         while running:
             elapsed_ms = clock.tick(FPS)
+            if session.mode == "play":
+                session.update(elapsed_ms)
             events = pygame.event.get()
             display = pygame.display.get_surface()
             viewport = _viewport(display)
@@ -396,7 +428,8 @@ def run(*, smoke_test: bool = False) -> None:
                     break
             if not running:
                 break
-            session.update(elapsed_ms)
+            if session.mode == "replay":
+                session.update(elapsed_ms)
             renderer.resize(viewport.size)
             if renderer.language != prefs.language:
                 renderer.language = prefs.language
@@ -406,7 +439,8 @@ def run(*, smoke_test: bool = False) -> None:
             elif session.mode == "settings":
                 settings.draw(prefs)
             elif session.mode == "menu":
-                level_select.draw(session.selected_level, prefs, session.has_saved_replay())
+                level_select.draw(session.selected_level, prefs, session.has_saved_replay(),
+                                  session.challenge_selected)
             elif session.mode == "error":
                 renderer.error(session.error, session.replay_error)
             else:
@@ -414,7 +448,8 @@ def run(*, smoke_test: bool = False) -> None:
                                blocked=session.blocked, message=session.message,
                                focus=session.result_focus if session.mode == "result" else session.pause_focus,
                                result_status=session.result_status, can_replay=bool(session.result_replay),
-                               replay_finished=session.playback is not None and session.playback.finished)
+                               replay_finished=session.playback is not None and session.playback.finished,
+                               challenge=session.challenge_run)
             if viewport.size != display.get_size():
                 display.fill((9, 16, 17))
             display.blit(renderer.canvas.surface, viewport)

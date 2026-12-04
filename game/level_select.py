@@ -1,6 +1,7 @@
 """用工坊控制面板呈现预设关卡，复用首页的背景、按钮和字体。"""
 import pygame
 
+from game.challenge import CHALLENGE_LIMITS, clock_text
 from game.home import GOLD, INK, MUTED, TEAL
 from game.levels import LEVEL_TITLES, LevelError, load_level
 from game.settings import LEVELS_DIR
@@ -15,6 +16,8 @@ PLAY = pygame.Rect(597, 309, 230, 49)
 PREVIOUS = pygame.Rect(302, 474, 46, 49)
 NEXT = pygame.Rect(611, 474, 46, 49)
 TABS = tuple(pygame.Rect(363 + index * 49, 478, 38, 40) for index in range(len(LEVEL_IDS)))
+MODE_TABS = ((pygame.Rect(597, 183, 111, 38), "normal"),
+             (pygame.Rect(716, 183, 111, 38), "challenge"))
 
 
 class LevelSelect:
@@ -31,6 +34,9 @@ class LevelSelect:
         for index, rect in enumerate(TABS, 1):
             if rect.collidepoint(position):
                 return index
+        for rect, action in MODE_TABS:
+            if rect.collidepoint(position):
+                return action
         for rect, action in ((BACK, "back"), (WATCH, "replay"), (PLAY, "start"),
                              (PREVIOUS, "previous"), (NEXT, "next")):
             if rect.collidepoint(position) and (action != "replay" or can_replay):
@@ -100,11 +106,14 @@ class LevelSelect:
         canvas.rect(edge, rect, 1, border_radius=8)
         if isinstance(item, int):
             self.center_text(str(item), rect.center, 20, GOLD if selected else INK)
+        elif item in {"normal", "challenge"}:
+            self.center_text(front.renderer.tr(f"mode_{item}"), rect.center, 17,
+                             GOLD if selected else INK, rect.width - 12)
         else:
             arrow = "←" if item == "previous" else "→"
             self.center_text(arrow, rect.center, 22, INK if hovered else TEAL)
 
-    def draw(self, selected, prefs, can_replay):
+    def draw(self, selected, prefs, can_replay, challenge=False):
         """每个标签页展示一关，导航与开玩入口位于固定位置。"""
         front = self.front
         canvas = front.renderer.canvas
@@ -125,9 +134,15 @@ class LevelSelect:
         level_id = LEVEL_IDS[selected - 1]
         self.preview(level_id, PREVIEW)
         canvas.line((59, 80, 73), (570, 188), (570, 426))
-        front.label(f"{selected:02} / {len(LEVEL_IDS):02}", (597, 192), 19, TEAL)
+        for rect, action in MODE_TABS:
+            self.tab(rect, action, selected=challenge == (action == "challenge"))
         title = front.renderer.tr(level_id).replace("：", ":", 1).split(":", 1)[-1].strip()
-        self.center_text(title, (712, 255), 31, GOLD, 229)
+        self.center_text(title, (712, 249), 29, GOLD, 229)
+        if challenge:
+            limits = CHALLENGE_LIMITS[level_id]
+            summary = front.renderer.tr("challenge_summary").format(
+                time=clock_text(limits.seconds), steps=limits.steps)
+            self.center_text(summary, (712, 284), 16, TEAL, 230)
         front.button(PLAY, front.renderer.tr("choose"), "choose", True)
         front.button(WATCH, front.renderer.tr("replay"), "resume",
                      can_replay and self.hovered == "replay", disabled=not can_replay)
@@ -142,3 +157,4 @@ class LevelSelect:
         if can_replay:
             help_text = help_text.format(key=key_label(prefs.keys("replay")))
         self.center_text(help_text, (480, 583), 16, MUTED, 876)
+        self.center_text(front.renderer.tr("mode_shortcut"), (480, 608), 13, MUTED, 876)
