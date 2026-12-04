@@ -1,8 +1,7 @@
-"""只读绘制选关、错误、棋盘和回放，统一使用项目随附字体。"""
+"""只读绘制错误、棋盘和回放，统一使用项目随附字体。"""
 import pygame
 
 from game.canvas import Canvas
-from game.levels import LEVEL_TITLES
 from game.localization import TEXT, translate
 from game.models import GameState, Level
 from game.preferences import Preferences
@@ -52,18 +51,6 @@ class Renderer:
                 line = ""
             line += character
         self.canvas.blit(font.render(line, True, color), (32, y))
-
-    def menu(self, selected_level: int, prefs: Preferences) -> None:
-        """列出五关，并根据当前绑定提示回放按键。"""
-        self.canvas.surface.fill((22, 29, 43))
-        self.text(self.tr("title"), 70, title=True)
-        for number, level_id in enumerate(LEVEL_TITLES, 1):
-            selected = number == selected_level
-            color = (116, 218, 156) if selected else (225, 233, 245)
-            self.text(("> " if selected else "   ") + self.tr(level_id),
-                      150 + (number - 1) * 54, title=True, color=color)
-        self.text(self.tr("select_help").format(key=key_label(prefs.keys("replay"))), 470)
-        self.text(self.tr("goal"), 518)
 
     def error(self, message: str, replay_error: bool = False) -> None:
         """用当前语言提示加载失败，保留简中原始错误详情。"""

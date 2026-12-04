@@ -9,6 +9,7 @@ import pygame
 from game.history import History
 from game.home import HOME_ACTIONS, FrontScreen
 from game.input import command_for_key
+from game.level_select import LevelSelect
 from game.levels import LEVEL_TITLES, LevelError, load_level
 from game.models import Direction, GameState, Level
 from game.preferences import DEFAULT_KEYS, PREFERENCES_PATH, Preferences
@@ -70,8 +71,10 @@ class Session:
             and 1 <= command <= len(LEVEL_TITLES)
         ):
             self.selected_level, command = command, "start"
-        elif self.mode == "menu" and command in (Direction.UP, Direction.DOWN):
-            offset = -1 if command == Direction.UP else 1
+        elif self.mode == "menu" and command in (
+            Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT,
+        ):
+            offset = -1 if command in (Direction.UP, Direction.LEFT) else 1
             self.selected_level = (self.selected_level - 1 + offset) % len(LEVEL_TITLES) + 1
             return True
 
@@ -226,6 +229,7 @@ def run(*, smoke_test: bool = False) -> None:
         renderer.language = prefs.language
         pygame.display.set_caption(renderer.tr("title"))
         front = FrontScreen(renderer)
+        level_select = LevelSelect(front)
         settings = SettingsPanel(front)
         session = Session(mode="menu" if smoke_test else "home")
         if smoke_test:
@@ -279,6 +283,18 @@ def run(*, smoke_test: bool = False) -> None:
                         session.front_focus = hit[0]
                         if clicked:
                             command = hit[1]
+                elif session.mode == "menu" and (clicked or event.type == pygame.MOUSEMOTION):
+                    hit = level_select.hit(position)
+                    level_select.hovered = hit
+                    if clicked:
+                        if isinstance(hit, int):
+                            session.selected_level = hit
+                        elif hit == "previous":
+                            command = Direction.LEFT
+                        elif hit == "next":
+                            command = Direction.RIGHT
+                        else:
+                            command = hit
                 if command is None:
                     continue
                 running = session.handle(command)
@@ -296,7 +312,7 @@ def run(*, smoke_test: bool = False) -> None:
             elif session.mode == "settings":
                 settings.draw(prefs)
             elif session.mode == "menu":
-                renderer.menu(session.selected_level, prefs)
+                level_select.draw(session.selected_level, prefs)
             elif session.mode == "error":
                 renderer.error(session.error, session.replay_error)
             else:
