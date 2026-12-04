@@ -58,8 +58,8 @@ class PresetLevelTests(unittest.TestCase):
                     self.assertEqual(session.state, completed)
                     session.handle("back")
 
-    def test_menu_wraps_and_retries_selected_level(self):
-        """菜单可循环选择，回放缺失后 Enter 仍进入当前关卡。"""
+    def test_menu_wraps_and_enters_selected_level_without_replay(self):
+        """菜单可循环选择，没有回放时仍可进入当前关卡。"""
         with tempfile.TemporaryDirectory() as directory:
             session = Session(replay_dir=Path(directory))
             session.handle(command_for_key(pygame.K_UP))
@@ -68,7 +68,7 @@ class PresetLevelTests(unittest.TestCase):
             self.assertEqual(session.selected_level, 1)
             session.handle(command_for_key(pygame.K_DOWN))
             session.handle(command_for_key(pygame.K_p))
-            self.assertEqual(session.mode, "error")
+            self.assertEqual(session.mode, "menu")
             session.handle(command_for_key(pygame.K_RETURN))
             self.assertEqual(session.mode, "play")
             self.assertEqual(session.level.id, "level_02")

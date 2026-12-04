@@ -16,11 +16,12 @@ class ReplayError(ValueError):
     """供界面展示的回放读取、校验或保存错误。"""
 
 
-def replay_path(level: Level, directory: Path) -> Path:
+def replay_path(level: Level | str, directory: Path) -> Path:
     """固定使用正式关卡标识，路径仅指向该关最近一次通关记录。"""
-    if level.id not in {f"level_{i:02}" for i in range(1, 6)}:
+    level_id = level if isinstance(level, str) else level.id
+    if level_id not in {f"level_{i:02}" for i in range(1, 6)}:
         raise ReplayError("关卡标识无效。")
-    return Path(directory) / f"{level.id}.json"
+    return Path(directory) / f"{level_id}.json"
 
 
 def validate_replay(data: object, level: Level) -> tuple[str, ...]:
@@ -98,7 +99,7 @@ class Playback:
     """只维护当前状态与游标；事件循环每帧推进，播放结束停留在终局。"""
 
     def __init__(self, level: Level, actions: tuple[str, ...]) -> None:
-        """调用方传入已由 load_replay 完整验证的序列。"""
+        """接收已验证的通关记录，或本局历史中的有效方向。"""
         self.level = level
         self.actions = actions
         self.state = create_initial_state(level)

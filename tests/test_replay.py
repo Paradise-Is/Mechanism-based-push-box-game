@@ -9,8 +9,11 @@ from unittest.mock import patch
 import pygame
 
 from game.app import Session, run
+from game.home import FrontScreen
 from game.input import command_for_key
+from game.level_select import WATCH
 from game.levels import load_level
+from game.preferences import Preferences
 from game.replay import (
     MAX_REPLAY_BYTES, REPLAY_INTERVAL_MS, ReplayError,
     load_replay, save_replay, validate_replay,
@@ -164,6 +167,32 @@ class ReplayTests(unittest.TestCase):
         with patch("game.app.Session", return_value=session), patch("pygame.event.get", side_effect=batches):
             run()
         self.assertEqual(session.mode, "home")
+
+    def test_level_select_disables_missing_replay_for_mouse_and_shortcut(self):
+        """同一按钮随关卡切换刷新，没有记录时鼠标和快捷键都留在选关页。"""
+        save_replay(self.level, self.actions, self.directory)
+        session = Session(replay_dir=self.directory, selected_level=2)
+        click_watch = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=WATCH.center)
+
+        def events():
+            yield [click_watch, pygame.event.Event(pygame.KEYDOWN, key=pygame.K_p)]
+            self.assertEqual(session.mode, "menu")
+            yield [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LEFT)]
+            self.assertEqual(session.selected_level, 1)
+            yield [click_watch]
+            self.assertEqual(session.mode, "replay")
+            yield [pygame.event.Event(pygame.QUIT)]
+
+        with (
+            patch("game.app.Session", return_value=session),
+            patch("game.app.Preferences.load", return_value=Preferences()),
+            patch("game.app._display", side_effect=lambda *_: pygame.display.set_mode((960, 640))),
+            patch("pygame.event.get", side_effect=events()),
+            patch.object(FrontScreen, "button", autospec=True, side_effect=FrontScreen.button) as button,
+        ):
+            run()
+        replay_buttons = [call for call in button.call_args_list if call.args[1] == WATCH]
+        self.assertEqual([call.kwargs["disabled"] for call in replay_buttons], [True, False])
 
 
 if __name__ == "__main__":

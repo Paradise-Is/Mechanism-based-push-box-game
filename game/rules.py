@@ -1,5 +1,6 @@
 """纯游戏规则：初始化、移动推箱、板门联动及通关，不依赖 Pygame 或文件读写。"""
 from dataclasses import replace
+from functools import lru_cache
 
 from game.models import Direction, GameState, Level, Position
 from game.settings import MAX_STEPS
@@ -41,6 +42,31 @@ def _inside(level: Level, position: Position) -> bool:
     """边界判断独立于围墙，避免异常布局导致越界。"""
     x, y = position
     return 0 <= x < level.width and 0 <= y < level.height
+
+
+@lru_cache(maxsize=16)
+def goal_reachable_cells(level: Level) -> frozenset[Position]:
+    """从目标反推箱子可达格，忽略其他箱子及门的开闭状态。
+
+    即使放宽这些限制仍无法到达目标的箱子，才判定为卡死。
+    门格可供角色站立，但仍不能容纳箱子。
+    """
+    doors = {door.position for door in level.doors}
+    reachable = set(level.goals)
+    pending = list(level.goals)
+    offsets = tuple(direction.delta for direction in Direction)
+    while pending:
+        x, y = pending.pop()
+        for dx, dy in offsets:
+            box = (x - dx, y - dy)
+            pusher = (x - 2 * dx, y - 2 * dy)
+            if (box in reachable or box in doors or box in level.walls
+                    or pusher in level.walls
+                    or not _inside(level, box) or not _inside(level, pusher)):
+                continue
+            reachable.add(box)
+            pending.append(box)
+    return frozenset(reachable)
 
 
 def apply_move(

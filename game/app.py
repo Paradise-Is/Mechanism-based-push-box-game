@@ -12,12 +12,12 @@ from game.input import command_for_key
 from game.level_select import LevelSelect
 from game.levels import LEVEL_TITLES, LevelError, load_level
 from game.models import Direction, GameState, Level
-from game.play_view import PAUSE_ACTIONS, PlayView
+from game.play_view import PAUSE_ACTIONS, RESULT_ACTIONS, PlayView
 from game.preferences import DEFAULT_KEYS, PREFERENCES_PATH, Preferences
 from game.renderer import Renderer
-from game.replay import Playback, ReplayError, load_replay, save_replay
-from game.rules import is_completed
-from game.settings import ASSETS_DIR, FPS, LEVELS_DIR, REPLAYS_DIR, WINDOW_SIZE
+from game.replay import Playback, ReplayError, load_replay, replay_path, save_replay
+from game.rules import goal_reachable_cells, is_completed
+from game.settings import ASSETS_DIR, FPS, LEVELS_DIR, MAX_STEPS, REPLAYS_DIR, WINDOW_SIZE
 from game.settings_panel import SettingsPanel
 
 
@@ -38,6 +38,17 @@ class Session:
     front_focus: int = 0
     paused: bool = False
     pause_focus: int = 0
+    result_status: str = ""
+    result_replay: tuple[str, ...] | None = None
+    result_focus: int = 0
+
+    def has_saved_replay(self) -> bool:
+        """选关时检查当前页是否有可尝试读取的通关记录。"""
+        level_id = f"level_{self.selected_level:02}"
+        try:
+            return replay_path(level_id, self.replay_dir).is_file()
+        except (OSError, ReplayError):
+            return False
 
     def update(self, elapsed_ms: int) -> None:
         """回放由主循环计时推进，方向输入与历史记录保持隔离。"""
@@ -47,20 +58,49 @@ class Session:
             except ReplayError as error:
                 self.mode, self.error, self.replay_error = "error", str(error), True
 
-    def save_completion(self) -> None:
+    def save_completion(self) -> bool:
         """仅在有效移动首次到达终局时保存，失败仍保留通关状态。"""
         try:
             save_replay(self.level, self.history.actions, self.replay_dir)
             self.message = ("通关成功！回放已保存。", "Level complete! Replay saved.")
+            return True
         except ReplayError as error:
             self.error = str(error)
             self.message = ("通关成功！本次新回放保存失败，旧记录保留。",
                             "Level complete! New replay save failed; previous record kept.")
+            return False
+
+    def finish_round(self, status: str) -> None:
+        """固定本局结算信息并准备可播放的通关记录。"""
+        self.mode, self.result_focus = "result", 0
+        if status == "win":
+            status = "saved" if self.save_completion() else "save_failed"
+        self.result_status = status
+        if status != "save_failed":
+            self.result_replay = self.history.actions
+            return
+        try:
+            self.result_replay = load_replay(self.level, self.replay_dir)
+        except ReplayError:
+            self.result_replay = None
 
     def handle(self, command: Direction | str | int | None) -> bool:
         """返回是否继续运行；返回选关后重新进入会重新加载初态。"""
         if self.mode == "home":
             return self.handle_front(command)
+        if self.mode == "result":
+            if command in (Direction.LEFT, Direction.RIGHT, Direction.UP, Direction.DOWN):
+                offset = -1 if command in (Direction.LEFT, Direction.UP) else 1
+                self.result_focus = (self.result_focus + offset) % len(RESULT_ACTIONS)
+                if RESULT_ACTIONS[self.result_focus] == "replay" and not self.result_replay:
+                    self.result_focus = (self.result_focus + offset) % len(RESULT_ACTIONS)
+                return True
+            if command == "start":
+                command = RESULT_ACTIONS[self.result_focus]
+            if command == "replay" and not self.result_replay:
+                return True
+            if command not in RESULT_ACTIONS:
+                return True
         if self.mode == "help":
             if command in {"back", "pause", "start"}:
                 self.mode = "paused"
@@ -110,20 +150,24 @@ class Session:
             self.history.clear()
             self.blocked, self.message = False, None
             self.playback = None
+            self.result_replay = None
         elif command == "replay" and (
-            self.mode in {"menu", "error"}
-            or self.mode == "play" and self.level is not None
-            and self.state is not None and is_completed(self.level, self.state)
+            self.mode in {"menu", "error", "result"}
         ):
+            if self.mode == "menu" and not self.has_saved_replay():
+                return True
             try:
-                level = self.level if self.mode == "play" else load_level(level_path)
-                actions = load_replay(level, self.replay_dir)
+                level = self.level if self.mode == "result" else load_level(level_path)
+                actions = self.result_replay if self.mode == "result" else load_replay(level, self.replay_dir)
                 self.level, self.playback = level, Playback(level, actions)
                 self.state = self.playback.state
                 self.mode, self.blocked, self.message = "replay", False, None
                 self.paused = False
                 self.history.clear()
+                self.result_replay = None
             except (LevelError, ReplayError) as error:
+                if self.mode == "menu" and not self.has_saved_replay():
+                    return True
                 self.mode, self.error, self.replay_error = "error", str(error), True
         elif command == "start" and self.mode in {"menu", "error"}:
             try:
@@ -135,12 +179,13 @@ class Session:
                 self.playback = None
             except LevelError as error:
                 self.mode, self.error, self.replay_error = "error", str(error), False
-        elif self.mode == "play" and self.level is not None and self.state is not None:
+        elif self.mode in {"play", "result"} and self.level is not None and self.state is not None:
             if command == "restart":
                 self.state = self.history.restart(self.level)
                 self.blocked = False
                 self.error = ""
                 self.message = ("已重开，步数和本轮历史已清空。", "Restarted. Steps and history cleared.")
+                self.mode, self.result_replay = "play", None
             elif command == "undo" and not is_completed(self.level, self.state):
                 self.state, undone = self.history.undo(self.level, self.state)
                 self.blocked = False
@@ -149,11 +194,17 @@ class Session:
                     ("当前没有可撤销的操作。", "No moves to undo.")
                 )
             elif isinstance(command, Direction) and not is_completed(self.level, self.state):
-                self.state, moved = self.history.move(self.level, self.state, command)
+                previous = self.state
+                self.state, moved = self.history.move(self.level, previous, command)
                 self.blocked = not moved
                 self.message = None
-                if moved and is_completed(self.level, self.state):
-                    self.save_completion()
+                if is_completed(self.level, self.state):
+                    self.finish_round("win")
+                elif self.state.steps >= MAX_STEPS:
+                    self.finish_round("step_limit")
+                elif moved and self.state.boxes != previous.boxes:
+                    if not self.state.boxes <= goal_reachable_cells(self.level):
+                        self.finish_round("deadlock")
         return True
 
     def handle_front(self, command: Direction | str | int | None) -> bool:
@@ -182,6 +233,12 @@ def _key_command(key, mode, prefs):
     """在游玩模式使用玩家绑定，界面导航始终可用。"""
     if mode in {"paused", "help"} and key in prefs.keys("pause"):
         return "pause"
+    if mode == "result":
+        for action in RESULT_ACTIONS:
+            if key in prefs.keys(action):
+                return action
+        command = command_for_key(key)
+        return command if command == "start" or isinstance(command, Direction) else None
     if mode in {"play", "replay"}:
         for action in DEFAULT_KEYS:
             if key in prefs.keys(action):
@@ -309,7 +366,7 @@ def run(*, smoke_test: bool = False) -> None:
                         if clicked:
                             command = hit[1]
                 elif session.mode == "menu" and (clicked or event.type == pygame.MOUSEMOTION):
-                    hit = level_select.hit(position)
+                    hit = level_select.hit(position, session.has_saved_replay())
                     level_select.hovered = hit
                     if clicked:
                         if isinstance(hit, int):
@@ -320,15 +377,16 @@ def run(*, smoke_test: bool = False) -> None:
                             command = Direction.RIGHT
                         else:
                             command = hit
-                elif session.mode in {"play", "replay", "paused", "help"} and (
+                elif session.mode in {"play", "replay", "paused", "help", "result"} and (
                     clicked or event.type == pygame.MOUSEMOTION
                 ):
-                    completed = is_completed(session.level, session.state)
-                    hit = play_view.hit(position, session.mode, completed)
+                    hit = play_view.hit(position, session.mode, bool(session.result_replay))
                     if hit is not None:
                         action, focus = hit
                         if session.mode == "paused":
                             session.pause_focus = focus
+                        if session.mode == "result":
+                            session.result_focus = focus
                         if clicked:
                             command = action
                 if command is None:
@@ -348,13 +406,15 @@ def run(*, smoke_test: bool = False) -> None:
             elif session.mode == "settings":
                 settings.draw(prefs)
             elif session.mode == "menu":
-                level_select.draw(session.selected_level, prefs)
+                level_select.draw(session.selected_level, prefs, session.has_saved_replay())
             elif session.mode == "error":
                 renderer.error(session.error, session.replay_error)
             else:
                 play_view.draw(session.level, session.state, prefs, mode=session.mode,
                                blocked=session.blocked, message=session.message,
-                               focus=session.pause_focus)
+                               focus=session.result_focus if session.mode == "result" else session.pause_focus,
+                               result_status=session.result_status, can_replay=bool(session.result_replay),
+                               replay_finished=session.playback is not None and session.playback.finished)
             if viewport.size != display.get_size():
                 display.fill((9, 16, 17))
             display.blit(renderer.canvas.surface, viewport)

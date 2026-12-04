@@ -24,7 +24,7 @@ class LevelSelect:
         self.previews = {}
         self.hovered = None
 
-    def hit(self, position):
+    def hit(self, position, can_replay):
         """返回关卡编号或对应按钮操作。"""
         if position is None:
             return None
@@ -33,7 +33,7 @@ class LevelSelect:
                 return index
         for rect, action in ((BACK, "back"), (WATCH, "replay"), (PLAY, "start"),
                              (PREVIOUS, "previous"), (NEXT, "next")):
-            if rect.collidepoint(position):
+            if rect.collidepoint(position) and (action != "replay" or can_replay):
                 return action
         return None
 
@@ -104,7 +104,7 @@ class LevelSelect:
             arrow = "←" if item == "previous" else "→"
             self.center_text(arrow, rect.center, 22, INK if hovered else TEAL)
 
-    def draw(self, selected, prefs):
+    def draw(self, selected, prefs, can_replay):
         """每个标签页展示一关，导航与开玩入口位于固定位置。"""
         front = self.front
         canvas = front.renderer.canvas
@@ -129,7 +129,8 @@ class LevelSelect:
         title = front.renderer.tr(level_id).replace("：", ":", 1).split(":", 1)[-1].strip()
         self.center_text(title, (712, 255), 31, GOLD, 229)
         front.button(PLAY, front.renderer.tr("choose"), "choose", True)
-        front.button(WATCH, front.renderer.tr("replay"), "resume", self.hovered == "replay")
+        front.button(WATCH, front.renderer.tr("replay"), "resume",
+                     can_replay and self.hovered == "replay", disabled=not can_replay)
 
         canvas.line((59, 80, 73), (64, 451), (894, 451))
         front.button(BACK, front.renderer.tr("back_home"), "back", self.hovered == "back")
@@ -137,5 +138,7 @@ class LevelSelect:
         for index, rect in enumerate(TABS, 1):
             self.tab(rect, index, selected=index == selected)
         self.tab(NEXT, "next")
-        help_text = front.renderer.tr("select_help").format(key=key_label(prefs.keys("replay")))
+        help_text = front.renderer.tr("select_help" if can_replay else "select_help_no_replay")
+        if can_replay:
+            help_text = help_text.format(key=key_label(prefs.keys("replay")))
         self.center_text(help_text, (480, 583), 16, MUTED, 876)

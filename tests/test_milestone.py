@@ -13,8 +13,9 @@ from game.home import FrontScreen
 from game.input import command_for_key
 from game.levels import LevelError, load_level, parse_level
 from game.models import Direction
-from game.play_view import HELP_BACK, PAUSE_BUTTONS, PAUSE_CONTROL
+from game.play_view import HELP_BACK, PAUSE_BUTTONS, PAUSE_CONTROL, RESULT_CONTROLS
 from game.preferences import Preferences
+from game.replay import REPLAY_INTERVAL_MS, replay_path
 from game.rules import apply_move, create_initial_state, is_completed
 from game.settings import LEVELS_DIR
 
@@ -45,6 +46,8 @@ class MilestoneTests(unittest.TestCase):
             saw_closed_again |= saw_open and not session.state.open_doors
         self.assertTrue(saw_open and saw_crossing and saw_closed_again)
         self.assertTrue(is_completed(session.level, session.state))
+        self.assertEqual(session.mode, "result")
+        self.assertEqual(session.result_status, "saved")
         self.assertEqual(initial.steps, 0)
         final = session.state
         session.handle(Direction.UP)
@@ -67,6 +70,59 @@ class MilestoneTests(unittest.TestCase):
         candidate, moved = apply_move(level, state, "right")
         self.assertFalse(moved)
         self.assertIs(candidate, state)
+
+    def test_deadlock_result_replays_failed_round_without_a_saved_clear(self):
+        """从失败结算点击回放，重现本局失败局面。"""
+        session = Session(replay_dir=self.replay_dir)
+        session.handle("start")
+        for direction in (Direction.DOWN, Direction.RIGHT):
+            session.handle(direction)
+        session.handle(Direction.UP)
+        self.assertEqual((session.mode, session.result_status), ("result", "deadlock"))
+        failed_state = session.state
+        session.handle("undo")
+        self.assertIs(session.state, failed_state)
+        self.assertEqual(session.mode, "result")
+        replay_button = next(rect for rect, action in RESULT_CONTROLS if action == "replay")
+        with (
+            patch("game.app.Session", return_value=session),
+            patch("game.app.Preferences.load", return_value=Preferences()),
+            patch("game.app._display", side_effect=lambda *_: pygame.display.set_mode((960, 640))),
+            patch("pygame.event.get", side_effect=[
+                [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=replay_button.center)],
+                [pygame.event.Event(pygame.QUIT)],
+            ]),
+        ):
+            run()
+        self.assertEqual(session.mode, "replay")
+        self.assertEqual(session.playback.actions, ("down", "right", "up"))
+        for _ in range(3):
+            session.update(REPLAY_INTERVAL_MS)
+        self.assertTrue(session.playback.finished)
+        self.assertEqual(session.state, failed_state)
+        self.assertEqual(list(self.replay_dir.iterdir()), [])
+
+    def test_step_limit_result_replays_this_round_and_preserves_previous_clear(self):
+        """步数上限回放始于初态，旧通关记录原样保留。"""
+        session = Session(replay_dir=self.replay_dir)
+        session.handle("start")
+        for key in "dsdddwdsaaaawwdss":
+            session.handle(command_for_key(getattr(pygame, f"K_{key}")))
+        saved_path = replay_path(session.level, self.replay_dir)
+        saved_data = saved_path.read_bytes()
+        session.handle("restart")
+        with patch("game.app.MAX_STEPS", 1):
+            session.handle(Direction.DOWN)
+        self.assertEqual((session.mode, session.result_status), ("result", "step_limit"))
+        failed_state = session.state
+        self.assertEqual(session.result_replay, ("down",))
+        session.handle("replay")
+        self.assertEqual(session.mode, "replay")
+        self.assertEqual(session.state.steps, 0)
+        session.update(REPLAY_INTERVAL_MS)
+        self.assertTrue(session.playback.finished)
+        self.assertEqual(session.state, failed_state)
+        self.assertEqual(saved_path.read_bytes(), saved_data)
 
     def test_invalid_level_data(self):
         """覆盖布尔整数、重复坐标、边界缺口、地形冲突和无效引用。"""

@@ -5,13 +5,14 @@ from game.board_view import draw_board
 from game.home import GOLD, INK, MUTED, TEAL
 from game.localization import TEXT
 from game.rules import is_completed
-from game.settings import MAX_STEPS
 from game.settings_panel import key_label
 
 BOARD = pygame.Rect(28, 80, 904, 480)
 PAUSE_CONTROL = pygame.Rect(772, 22, 160, 46)
 STAT_BAR = pygame.Rect(28, 576, 231, 48)
-RESULT_BUTTONS = tuple(pygame.Rect(468 + i * 156, 576, 152, 48) for i in range(3))
+RESULT_ACTIONS = ("restart", "back", "replay")
+RESULT_CONTROLS = tuple((pygame.Rect(192 + i * 194, 446, 188, 49), action)
+                        for i, action in enumerate(RESULT_ACTIONS))
 PAUSE_ACTIONS = ("resume", "help", "home")
 PAUSE_BUTTONS = tuple(pygame.Rect(325, 248 + i * 62, 310, 51) for i in range(3))
 HELP_BACK = pygame.Rect(202, 495, 210, 47)
@@ -23,15 +24,7 @@ class PlayView:
         self.front = front
         self.shade = None
 
-    def controls(self, completed, replaying):
-        """仅返回当前模式的按钮，供绘制及鼠标命中共用。"""
-        if replaying:
-            return ((PAUSE_CONTROL, "back"),)
-        if completed:
-            return tuple(zip(RESULT_BUTTONS, ("restart", "replay", "back")))
-        return ((PAUSE_CONTROL, "pause"),)
-
-    def hit(self, position, mode, completed):
+    def hit(self, position, mode, can_replay=False):
         """把布局坐标映射成按钮命令和暂停菜单焦点。"""
         if position is None:
             return None
@@ -39,9 +32,13 @@ class PlayView:
             return ("back", 0) if HELP_BACK.collidepoint(position) else None
         if mode == "paused":
             controls = zip(PAUSE_BUTTONS, PAUSE_ACTIONS)
+        elif mode == "result":
+            controls = RESULT_CONTROLS
         else:
-            controls = self.controls(completed, mode == "replay")
+            controls = ((PAUSE_CONTROL, "back" if mode == "replay" else "pause"),)
         for index, (region, action) in enumerate(controls):
+            if action == "replay" and not can_replay:
+                continue
             if region.collidepoint(position):
                 return action, index
         return None
@@ -70,7 +67,8 @@ class PlayView:
             self.front.label(line, (x, y), size, color)
         return y + font.get_linesize() / renderer.canvas.scale
 
-    def draw(self, level, state, prefs, *, mode, blocked, message, focus):
+    def draw(self, level, state, prefs, *, mode, blocked, message, focus,
+             result_status="", can_replay=False, replay_finished=False):
         """绘制关卡、进度和必要反馈，再绘制暂停页面。"""
         front = self.front
         renderer = front.renderer
@@ -93,19 +91,17 @@ class PlayView:
         canvas.rect((9, 20, 21), (182, 606, 65, 5), border_radius=2)
         if placed:
             canvas.rect(TEAL, (182, 606, round(65 * placed / total), 5), border_radius=2)
-        completed = is_completed(level, state)
         replaying = mode == "replay"
-        for rect, action in self.controls(completed, replaying):
-            icon = {"pause": "pause", "restart": "resume", "replay": "resume", "back": "back"}[action]
-            front.button(rect, tr(action), icon, action == "pause")
+        if mode == "result":
+            self.draw_result(level, state, placed, total, result_status, can_replay, focus)
+            return
+        action = "back" if replaying else "pause"
+        front.button(PAUSE_CONTROL, tr(action), action, action == "pause")
         status, color = None, MUTED
-        if completed:
-            status = "replay_finished" if replaying else "win"
-            if not replaying and message:
-                status = "save_failed" if message[1] == TEXT["save_failed"][2] else "saved"
-            color = TEAL
+        if replaying and replay_finished:
+            status, color = "replay_finished", TEAL
         elif blocked:
-            status, color = ("step_limit" if state.steps >= MAX_STEPS else "blocked"), GOLD
+            status, color = "blocked", GOLD
         elif message:
             status = next((key for key in ("restarted", "undone", "no_undo")
                            if TEXT[key][2] == message[1]), None)
@@ -117,16 +113,59 @@ class PlayView:
         if mode in {"paused", "help"}:
             self.draw_overlay(mode, focus, prefs)
 
-    def draw_overlay(self, mode, focus, prefs):
-        """暂停时遮暗棋盘，说明页集中呈现操作和机关规则。"""
-        front = self.front
-        renderer = front.renderer
-        canvas = renderer.canvas
+    def dim_board(self):
+        """让棋盘在弹窗背后保持可见。"""
+        canvas = self.front.renderer.canvas
         size = canvas.surface.get_size()
         if self.shade is None or self.shade.get_size() != size:
             self.shade = pygame.Surface(size, pygame.SRCALPHA)
             self.shade.fill((7, 15, 16, 183))
         canvas.surface.blit(self.shade, (0, 0))
+
+    def draw_result(self, level, state, placed, total, status, can_replay, focus):
+        """用同一块结算面板呈现成功和失败。"""
+        self.dim_board()
+        front = self.front
+        canvas = front.renderer.canvas
+        tr = front.renderer.tr
+        completed = is_completed(level, state)
+        accent = TEAL if completed else GOLD
+        panel = pygame.Rect(166, 86, 628, 464)
+        canvas.rect((11, 20, 21), panel.move(0, 8), border_radius=18)
+        canvas.rect((24, 42, 39), panel, border_radius=18)
+        canvas.rect((118, 111, 68), panel, 1, border_radius=18)
+        canvas.rect((33, 56, 50), (190, 110, 580, 84), border_radius=10)
+        canvas.rect(accent, (190, 126, 3, 47), border_radius=1)
+        front.text("win" if completed else "round_failed", (211, 112), 29, accent)
+        self.label_fit(tr(level.id), 212, 154, 532, 19)
+
+        for x, label, value in ((192, "steps", str(state.steps)),
+                                (486, "goal_progress", f"{placed} / {total}")):
+            canvas.rect((17, 32, 33), (x, 213, 282, 91), border_radius=9)
+            front.text(label, (x + 16, 224), 16, MUTED)
+            front.label(value, (x + 16, 249), 28, accent)
+        canvas.rect((9, 20, 21), (595, 273, 148, 6), border_radius=3)
+        if placed:
+            canvas.rect(accent, (595, 273, round(148 * placed / total), 6), border_radius=3)
+        self.wrap(tr(status), 192, 324, 572, 16, INK)
+        if not completed:
+            self.wrap(tr("round_replay"), 192, 364, 572, 14)
+        elif status == "save_failed":
+            self.wrap(tr("previous_replay" if can_replay else "no_result_replay"),
+                      192, 364, 572, 14)
+        canvas.line((58, 83, 74), (192, 402), (768, 402))
+        for index, (rect, action) in enumerate(RESULT_CONTROLS):
+            disabled = action == "replay" and not can_replay
+            icon = {"restart": "resume", "back": "back", "replay": "choose"}[action]
+            label = "retry_round" if action == "restart" else action
+            front.button(rect, tr(label), icon, index == focus and not disabled, disabled)
+
+    def draw_overlay(self, mode, focus, prefs):
+        """暂停时遮暗棋盘，说明页集中呈现操作和机关规则。"""
+        self.dim_board()
+        front = self.front
+        renderer = front.renderer
+        canvas = renderer.canvas
         panel = pygame.Rect(175, 82, 610, 484) if mode == "help" else pygame.Rect(280, 166, 400, 298)
         canvas.rect((24, 42, 39), panel, border_radius=16)
         canvas.rect((118, 111, 68), panel, 1, border_radius=16)
