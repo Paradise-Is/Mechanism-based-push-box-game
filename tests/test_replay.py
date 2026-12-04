@@ -159,11 +159,11 @@ class ReplayTests(unittest.TestCase):
         session = Session(replay_dir=self.directory)
         batches = [[pygame.event.Event(pygame.KEYDOWN, key=key)] for key in (
             pygame.K_p, pygame.K_d, pygame.K_z, pygame.K_r,
-            pygame.K_ESCAPE, pygame.K_ESCAPE,
+            pygame.K_ESCAPE, pygame.K_ESCAPE, pygame.K_ESCAPE,
         )]
         with patch("game.app.Session", return_value=session), patch("pygame.event.get", side_effect=batches):
             run()
-        self.assertEqual(session.mode, "menu")
+        self.assertEqual(session.mode, "home")
 
 
 if __name__ == "__main__":

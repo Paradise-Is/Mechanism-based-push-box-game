@@ -12,6 +12,7 @@ def command_for_key(key: int) -> Direction | str | int | None:
         pygame.K_LEFT: Direction.LEFT, pygame.K_a: Direction.LEFT,
         pygame.K_RIGHT: Direction.RIGHT, pygame.K_d: Direction.RIGHT,
         pygame.K_ESCAPE: "back", pygame.K_RETURN: "start",
+        pygame.K_TAB: "pause",
         pygame.K_1: 1, pygame.K_2: 2, pygame.K_3: 3, pygame.K_4: 4, pygame.K_5: 5,
         pygame.K_KP_ENTER: "start", pygame.K_r: "restart",
         pygame.K_z: "undo",

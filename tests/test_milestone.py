@@ -50,6 +50,8 @@ class MilestoneTests(unittest.TestCase):
         self.assertEqual(session.state, initial)
         self.assertTrue(session.handle("back"))
         self.assertEqual(session.mode, "menu")
+        self.assertTrue(session.handle("back"))
+        self.assertEqual(session.mode, "home")
         self.assertFalse(session.handle("back"))
 
     def test_gate_blocks_before_plate_is_pressed(self):
@@ -92,8 +94,9 @@ class MilestoneTests(unittest.TestCase):
     def test_main_loop_processes_start_move_return_quit(self):
         """通过事件队列验证主循环实际接入输入与地图绘制。"""
         batches = [[pygame.event.Event(pygame.KEYDOWN, key=key)] for key in (
-            pygame.K_RETURN, pygame.K_d, pygame.K_z, pygame.K_z,
-            pygame.K_r, pygame.K_ESCAPE, pygame.K_ESCAPE,
+            pygame.K_RETURN, pygame.K_RETURN, pygame.K_d, pygame.K_TAB, pygame.K_RETURN,
+            pygame.K_z, pygame.K_z,
+            pygame.K_r, pygame.K_ESCAPE, pygame.K_ESCAPE, pygame.K_ESCAPE,
         )]
         with (
             patch("pygame.event.get", side_effect=batches),

@@ -26,8 +26,16 @@ class Renderer:
                 None,
             )
         self.chinese = font_path is not None
+        self.font_path = font_path
+        self.fonts = {}
         self.font = pygame.font.Font(font_path, 21)
         self.heading = pygame.font.Font(font_path, 30)
+
+    def font_at(self, size, language=None):
+        """复用首页不同字号使用的字体。"""
+        if size not in self.fonts:
+            self.fonts[size] = pygame.font.Font(self.font_path, size)
+        return self.fonts[size]
 
     def text(self, cn: str, en: str, y: int, *, title: bool = False,
              color: tuple = (225, 233, 245)) -> None:
@@ -52,8 +60,8 @@ class Renderer:
             color = (116, 218, 156) if selected else (225, 233, 245)
             self.text(prefix + chinese, prefix + english, 150 + (number - 1) * 54,
                       title=True, color=color)
-        self.text("上下键：选择    Enter：进入    1–5：直接进入    P：当前关回放    Esc：退出",
-                  "Up/Down: Select    Enter: Play    1-5: Quick play    P: Replay    Esc: Quit", 470)
+        self.text("上下键：选择    Enter：进入    1–5：直接进入    P：当前关回放    Esc：首页",
+                  "Up/Down: Select    Enter: Play    1-5: Quick play    P: Replay    Esc: Title", 470)
         self.text("箱子压板时开门，离板即关门。将全部箱子推到目标即可通关。",
                   "A box holds a gate open from its plate. Fill every goal to win.", 518)
 
@@ -75,8 +83,8 @@ class Renderer:
         chinese, english = LEVEL_TITLES[level.id]
         self.text(f"{chinese}    步数：{state.steps}", f"{english}    Steps: {state.steps}",
                   18, title=True)
-        self.text("回放中    Esc：返回选关" if replaying else "方向键 / WASD：移动    Z：撤销    R：重开    Esc：选关",
-                  "Replay    Esc: Menu" if replaying else "Arrows / WASD: Move    Z: Undo    R: Restart    Esc: Menu", 64)
+        self.text("回放中    Esc：返回选关" if replaying else "方向键 / WASD：移动    Z：撤销    R：重开    Tab：暂停    Esc：选关",
+                  "Replay    Esc: Menu" if replaying else "Arrows / WASD: Move    Z: Undo    R: Restart    Tab: Pause    Esc: Menu", 64)
         size = min(56, (screen.get_width() - 64) // level.width,
                    (screen.get_height() - 240) // level.height)
         left = (screen.get_width() - level.width * size) // 2
