@@ -97,7 +97,7 @@ class SettingsPanel:
         for index in range(len(CATEGORIES)):
             if pygame.Rect(52, 174 + index*65, 197, 50).collidepoint(position):
                 self.choose_category(index)
-                return None
+                return "clicked"
         for index in range(len(self.items)):
             rect = self.row(index)
             if not rect.collidepoint(position):
@@ -107,8 +107,9 @@ class SettingsPanel:
                 self.focus, self.notice = index, ""
                 value = round((position[0] - 612) / 242 * 20) * 5
                 setattr(prefs, self.items[index], max(0, min(100, value)))
-                return None
-            return self.activate(prefs, index)
+            else:
+                self.activate(prefs, index)
+            return "clicked"
         return None
 
     def draw(self, prefs):
@@ -174,8 +175,6 @@ class SettingsPanel:
         if not notice:
             if self.capturing is not None:
                 notice = "capture"
-            elif category == "sound":
-                notice = "audio_pending"
             elif category == "keys":
                 notice = "control_help"
         if notice:

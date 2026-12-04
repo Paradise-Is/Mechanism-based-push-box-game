@@ -6,6 +6,7 @@ from sys import platform
 
 import pygame
 
+from game.audio import Audio
 from game.challenge import CHALLENGE_LIMITS, ChallengeRun
 from game.history import History
 from game.home import HOME_ACTIONS, FrontScreen
@@ -326,6 +327,8 @@ def run(*, smoke_test: bool = False) -> None:
         icon = pygame.image.load(ASSETS_DIR / "icons" / "game-icon.png")
         pygame.display.set_icon(pygame.transform.smoothscale(icon, (32, 32)))
         prefs = Preferences() if smoke_test else Preferences.load(PREFERENCES_PATH)
+        audio = Audio()
+        audio.set_volume(prefs.master, prefs.effects)
         desktop = pygame.display.get_desktop_sizes()[0]
         scale = min(1.5, *(0.9 * available / base for available, base in zip(desktop, WINDOW_SIZE)))
         window_size = WINDOW_SIZE if smoke_test else tuple(round(base * scale) for base in WINDOW_SIZE)
@@ -351,7 +354,11 @@ def run(*, smoke_test: bool = False) -> None:
         while running:
             elapsed_ms = clock.tick(FPS)
             if session.mode == "play":
+                challenge = session.challenge_run
+                previous_ms = challenge.remaining_ms if challenge is not None else None
                 session.update(elapsed_ms)
+                if previous_ms is not None:
+                    audio.countdown(previous_ms, challenge.remaining_ms)
             events = pygame.event.get()
             display = pygame.display.get_surface()
             viewport = _viewport(display)
@@ -383,10 +390,14 @@ def run(*, smoke_test: bool = False) -> None:
                             settings.notice = "video_failed"
                         viewport = _viewport(display)
                     if prefs != before:
+                        if (before.master, before.effects) != (prefs.master, prefs.effects):
+                            audio.set_volume(prefs.master, prefs.effects)
                         try:
                             prefs.save(PREFERENCES_PATH)
                         except OSError:
                             settings.notice = "load_prefs_failed"
+                    if clicked and result is not None:
+                        audio.play("button")
                     continue
                 command = None
                 if event.type == pygame.KEYDOWN:
@@ -403,6 +414,7 @@ def run(*, smoke_test: bool = False) -> None:
                     if clicked:
                         if isinstance(hit, int):
                             session.selected_level = hit
+                            audio.play("button")
                         elif hit == "previous":
                             command = Direction.LEFT
                         elif hit == "next":
@@ -423,13 +435,25 @@ def run(*, smoke_test: bool = False) -> None:
                             command = action
                 if command is None:
                     continue
+                moving = session.mode == "play" and isinstance(command, Direction)
+                previous_state = session.state
                 running = session.handle(command)
+                if moving:
+                    audio.move(session.level, previous_state, session.state)
+                elif clicked or (event.type == pygame.KEYDOWN and command == "start"):
+                    audio.play("button")
                 if not running:
                     break
             if not running:
                 break
             if session.mode == "replay":
+                previous_state = session.state
                 session.update(elapsed_ms)
+                audio.move(session.level, previous_state, session.state)
+            in_level = session.mode in {"play", "paused", "help", "result", "replay"}
+            challenge_music = (session.challenge_selected if session.mode == "replay"
+                               else session.challenge_run is not None)
+            audio.music(session.level.id if in_level else None, challenge_music)
             renderer.resize(viewport.size)
             if renderer.language != prefs.language:
                 renderer.language = prefs.language
