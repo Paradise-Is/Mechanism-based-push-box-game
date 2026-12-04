@@ -18,11 +18,13 @@ pyproject.toml 的 Ruff 配置供已安装该工具的成员选用，检查不�
 
 ## 三人分工
 
-| 成员 | 主要文件 | 交付责任 |
+以下按 GitHub 主分支的提交记录整理实际完成的工作。表中链接为代表提交。
+
+| 成员 | 已完成的工作 | 代表提交 |
 | --- | --- | --- |
-| A：规则与状态 | game/models.py、game/rules.py | 状态结构，移动、推箱、板门联动、通关及规则测试 |
-| B：纠错与复盘 | game/history.py、game/replay.py | 快照、撤销重开、JSON 记录读写、确定性回放及一致性测试 |
-| C：界面与关卡 | game/app.py、game/input.py、game/renderer.py、game/levels.py、data/levels、assets | 输入与绘制、5 关校验、错误提示及联调 |
+| A · [Paradise-Is](https://github.com/Paradise-Is) | 搭建项目环境、目录和协作约定。定义公共数据结构，实现初态、移动推箱、板门联动和通关规则，补充模型与规则测试。完成首页、设置、选关、游玩、暂停和结算界面，支持窗口与全屏按实际像素绘制。加入限时限步的挑战模式，并接入配乐和操作音效。 | [项目搭建](https://github.com/Paradise-Is/Mechanism-based-push-box-game/commit/4d44c9d334c1557dace6e5cd4667ac09343acc0b) · [移动与联动规则](https://github.com/Paradise-Is/Mechanism-based-push-box-game/commit/c3e419d4e7485d387fa1d59ef1a04072e475efa8) · [游玩界面](https://github.com/Paradise-Is/Mechanism-based-push-box-game/commit/7c31e26207ebc2f1a8ccd4a7a343e1fe01383489) · [挑战模式](https://github.com/Paradise-Is/Mechanism-based-push-box-game/commit/1260c0fbe2f80485d1609ebd1f0d7add111038d8) · [音频](https://github.com/Paradise-Is/Mechanism-based-push-box-game/commit/b7ddf54824e9e8105090e8df4b32e1ca9ba55388) |
+| B · [qingfengshushi](https://github.com/qingfengshushi) | 在首关基础上新增第 2 至第 5 关，将四个递进关卡接入选关和回放。编写五关逐步通关、门通行和回放终局一致性的验证用例。修复启动时的字体兼容问题和输入法干扰。 | [字体与输入法](https://github.com/Paradise-Is/Mechanism-based-push-box-game/commit/b9c8652db0153651e7b0463fd3bced3e5b8fd909) · [递进关卡及验证](https://github.com/Paradise-Is/Mechanism-based-push-box-game/commit/e0f3d6735a65139d09505337bcd5627859d4347a) |
+| C · [CyHanEEE](https://github.com/CyHanEEE) | 完成第 1 个可玩关卡，接通地图读取与校验、按键输入、游戏主循环和初版界面。实现快照撤销、重开、通关记录的本地保存与校验，以及从初态逐步回放。补充历史、回放和首关游玩流程测试。 | [首关、撤销重开与回放](https://github.com/Paradise-Is/Mechanism-based-push-box-game/commit/6f1a96682124f346119a85f42a2a686c014daa5b) |
 
 项目只维护一个 game 包。main.py 仅启动；settings.py 集中常量和路径。公共依赖部分由项目创建者负责开发与维护，包括 game/models.py 中的共享数据结构、game/settings.py 中的公共配置、跨模块接口及依赖配置。其他成员需要修改这些内容时，先与项目创建者沟通，确认修改范围及调用方影响后再修改；相关约定由创建者同步更新。
 
@@ -32,13 +34,13 @@ pyproject.toml 的 Ruff 配置供已安装该工具的成员选用，检查不�
 
 ## 职责与状态流转
 
-以下为实现必须遵守的约定，公共数据结构、初态创建、通关判断及移动推箱与板门联动已实现，历史和正式游戏界面尚待开发。
+以下约定说明已实现的公共数据结构及其在规则、历史和界面之间的流转。
 
 - models.py 定义静态 Level 和动态 GameState。GameState 包含角色、箱子、门开闭及步数；坐标为 `(x, y)`，左上原点，x 向右、y 向下。
 - 公共类型为 `Position`、`Direction`、`Plate`、`Door`、`Link`、`Level`、`GameState`。`Direction` 的值为 `up/down/left/right`，`.delta` 返回一格偏移；板、门记录使用 `id/position`，关联记录使用 `plate_id/door_id`。
 - `Level` 字段与关卡 JSON 同名，`player/boxes` 表示初始位置；坐标集合为 `frozenset`，`plates/doors/links` 为对应记录的元组。加载器应在转换集合前检查重复坐标，并负责完整地图与引用校验。
-- `GameState` 字段为 `player`、`boxes`、`open_doors`、`steps`；`open_doors` 是已打开门的标识集合，其余关卡门为关闭。全部记录不可变，构造时复制冻结外部容器；B 可直接保留旧状态作为快照，A 使用 `dataclasses.replace` 创建新状态。
-- rules.py 已提供 `create_initial_state(level) -> GameState` 和 `is_completed(level, state) -> bool`。前者接收已通过加载器校验的关卡，恢复预设位置、步数归零，按箱子压板计算初始门状态；后者仅在箱子非空且恰好占满全部目标时返回 True，不修改状态或触发保存。B、C 可分别用于重开和进入关卡；历史清空及界面反馈由调用方负责。
+- `GameState` 字段为 `player`、`boxes`、`open_doors`、`steps`；`open_doors` 是已打开门的标识集合，其余关卡门为关闭。全部记录不可变，构造时复制冻结外部容器。历史模块直接保留旧状态作为快照，规则模块使用 `dataclasses.replace` 创建新状态。
+- rules.py 已提供 `create_initial_state(level) -> GameState` 和 `is_completed(level, state) -> bool`。前者供进入和重开关卡使用，接收已通过加载器校验的关卡，恢复预设位置、步数归零，按箱子压板计算初始门状态。后者仅在箱子非空且恰好占满全部目标时返回 True，不修改状态或触发保存。历史清空及界面反馈由调用方负责。
 - rules.py 不依赖 Pygame、历史或文件；已实现 `apply_move(level, state, direction) -> tuple[GameState, bool]`，方向接受 `Direction` 或 `up/down/left/right` 字符串，非法方向抛出 `ValueError`。成功返回新状态和 True，受阻、已通关或达到 `settings.MAX_STEPS`（100000）时返回原状态实例和 False；不修改输入。函数统一处理移动、单箱推动、机关更新和计步，游玩与回放共用；调用方仅在成功时记录旧快照和方向，提示及保存仍由对应模块负责。
 - history.py 在有效操作后提交操作前的独立快照与方向；撤销同时弹出快照和方向，恢复角色、箱子、门及步数。不得共享可变集合引用。重开从 Level 重建初态，清空快照、方向及步数。
 - levels.py 负责读取、结构及引用校验；五关可解性通过人工通关验证，不实现自动求解。
