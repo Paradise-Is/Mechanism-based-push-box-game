@@ -1,65 +1,81 @@
-# 机关联动推箱子
-
-基于 Python 和 Pygame 的二维单机推箱子游戏。通过箱子与压力板、联动门改变通行路线，支持试错与通关复盘。三人团队维护一个游戏包，不拆分服务或子系统。
-
-**当前状态：环境与项目骨架已建立，尚未实现可玩关卡、推箱、机关、撤销或回放。** 窗口中的英文仅用于避免初始化阶段依赖系统中文字体；正式界面在开发阶段加入中文字体资源。
+<div align="center">
+  <img src="assets/icons/game-icon.png" width="88" alt="机关联动推箱子游戏图标">
+  <h1>机关联动推箱子</h1>
+  <p>用箱子压住压力板，打开联动门，在预设关卡中找出通往目标的路线。</p>
+  <p>
+    <a href="#项目环境">安装与运行</a> ·
+    <a href="#代码结构">代码结构</a> ·
+    <a href="docs/DEVELOPMENT.md">开发约定</a> ·
+    <a href="docs/PLAN.md">实施计划</a> ·
+    <a href="README.en.md"><kbd>English</kbd></a>
+  </p>
+</div>
 
 ## 项目目标范围
 
-围绕两个核心功能开展：
+基于 Python 和 Pygame 的二维单机游戏，由三人团队维护一个 `game/` 包。
 
-1. 机关推箱解谜：5 个预设关卡、四方向移动、推箱、压力板与门、步数和通关判断。
-2. 纠错与复盘：逐步撤销、关卡重开、自动保存本地通关记录、从初始状态回放最终保留操作。
+1. **机关推箱解谜**。在普通模式或限时限步的挑战模式中游玩预设关卡，通过推动箱子控制压力板和联动门。
+2. **纠错与复盘**。游玩时可暂停、逐步撤销或重开。本地保存通关记录，结算时可从关卡初态回放本局保留的有效操作。
 
-不包含编辑器、随机地图、提示或自动求解、账号、联网、排行榜、云同步、中途存档及回放编辑分享。详细开发规则，见 [开发约定](docs/DEVELOPMENT.md)。
+游戏范围为预设关卡的单机游玩与本地复盘。详细规则见 [开发约定](docs/DEVELOPMENT.md)。
 
 ## 项目环境
 
-团队统一使用本地安装的 **Python 3.12.10** 和 **Pygame 2.6.1**，直接在该解释器中安装依赖。Pygame 2.6.1 支持 Python 3.12，见 [官方发布页面](https://pypi.org/project/pygame/2.6.1/)。
+团队统一使用本地 **Python 3.12.10** 和 **Pygame 2.6.1**。在项目根目录运行以下命令，其中 `python` 指向本机的 Python 3.12.10。
 
-团队统一 Python 与依赖版本，新增依赖时更新 requirements.txt 并通知其他成员。项目不会修改系统 PATH 或 Python 启动器配置。
+```powershell
+python --version
+python -m pip install -r requirements.txt
+python main.py
+```
 
 ## 代码结构
 
 ```text
 Mechanism-based push-box game/
-├── main.py                 # 唯一启动入口
-├── game/                   # 唯一游戏包
-│   ├── app.py              # 主循环、事件协调、游玩/回放模式切换
-│   ├── settings.py         # 常量和资源路径
-│   ├── models.py           # 静态关卡与动态状态数据结构
-│   ├── rules.py            # 移动、推箱、机关更新、通关判定
-│   ├── history.py          # 状态快照、撤销、重开、有效操作序列
-│   ├── levels.py           # 读取与校验预设关卡
-│   ├── replay.py           # 本地记录读写、校验与逐步回放
-│   ├── input.py            # 键盘到操作指令的映射
-│   └── renderer.py         # 地图、角色、状态栏与提示绘制
+├── main.py                 # 启动入口
+├── game/                   # 游戏代码，模块职责见下表
 ├── data/
-│   ├── levels/             # 后续放 level_01.json 至 level_05.json
-│   └── replays/            # 运行生成的通关记录，不提交
+│   ├── levels/             # 预设关卡 JSON 文件
+│   ├── preferences.json    # 本地设置，运行时按需生成
+│   └── replays/            # 本地记录，挑战通关记录位于 challenge/
 ├── assets/
-│   ├── images/             # 图片（初期可直接画几何图形）
-│   └── fonts/              # 正式中文界面所需可分发字体
-├── tests/                  # 规则、历史、回放一致性测试
+│   ├── images/             # 首页与关卡背景
+│   ├── icons/              # 按钮与游戏图标
+│   ├── fonts/              # 四种界面语言的字体与许可
+│   └── music/              # 背景音乐、音效与素材说明
+├── tests/                  # 规则、关卡、挑战、撤销与回放验证
 ├── docs/
-│   ├── DEVELOPMENT.md      # 分工、注释规范、正式规则与数据格式
-│   └── PLAN.md             # Must/Should/Could/Won’t 优先级与进度
-├── requirements.txt        # 唯一运行依赖清单
+│   ├── DEVELOPMENT.md      # 实际分工、协作约定、规则与数据格式
+│   └── PLAN.md             # 需求优先级与实施安排
+├── requirements.txt        # 运行依赖
 ├── pyproject.toml          # 可选 Ruff 静态检查配置
 ├── .editorconfig           # 编码、缩进和换行约定
-└── .gitignore              # 排除环境、缓存、IDE 和玩家记录
+└── .gitignore              # 排除缓存、IDE 文件与本地玩家数据
 ```
+
+| 模块 | 主要职责 |
+| --- | --- |
+| `app.py`、`input.py` | 主循环、事件与按键处理、界面切换 |
+| `models.py`、`rules.py`、`levels.py` | 关卡与状态结构、地图校验、移动推箱、板门联动与通关判定 |
+| `history.py`、`replay.py`、`challenge.py` | 撤销与重开、通关记录和逐步回放、挑战时限与步限 |
+| `home.py`、`settings_panel.py`、`level_select.py` | 首页、设置与选关界面 |
+| `play_view.py`、`board_view.py` | 游玩与回放棋盘、状态栏、暂停及结算 |
+| `canvas.py`、`renderer.py`、`localization.py` | 实际像素画布、字体与错误页、四种语言的界面文案 |
+| `settings.py`、`preferences.py`、`audio.py` | 全局常量与资源路径、本地偏好设置、配乐与音效 |
 
 ## 需求优先级及计划
 
-见 [实施计划](docs/PLAN.md)。
+需求按 Must / Should / Could / Won’t 划分，详见 [实施计划](docs/PLAN.md)。
 
 ## 协作约定
 
-暂不创建任务分支，三人共同在仓库现有主分支开发，工作前先拉取更新，验证后小批量提交并及时推送。共享数据结构、公共配置、跨模块接口及依赖配置由项目创建者负责开发与维护，其他成员修改前须先与创建者沟通。不要提交 `.idea` 或玩家回放。新增资源需记录来源及许可；项目发布许可由团队决定，此骨架不擅自指定开源许可。
+- 团队在现有主分支协作。开始前拉取更新，验证后按任务小批量提交。
+- 共享数据结构、公共配置、跨模块接口和依赖配置由项目创建者维护，其他成员修改前先沟通。
+- `.idea/`、本地设置和玩家回放由 Git 忽略。新增资源时记录来源及许可，音频可参考 [素材说明](assets/music/Explanation.md)。项目发布许可由团队决定。
 
 ## 依赖与注释规范
 
-目前唯一第三方运行依赖为 requirements.txt 中的 pygame。JSON、路径、快照、数据结构和测试使用 Python 标准库，无需额外安装；不预装尚未使用的依赖。中文字体属于需附带许可的资源文件。Ruff 为可选开发工具，不影响运行。
-
-Python 说明性注释统一使用 ASCII 三双引号 `"""`，不使用 `#` 或三单引号注释。完整协作规则和已确定的 JSON 数据格式见 [开发约定](docs/DEVELOPMENT.md)。
+- **运行依赖**。仅使用 [requirements.txt](requirements.txt) 中的 Pygame，新增依赖时同步更新版本。Ruff 用于可选静态检查。
+- **注释规范**。Python 说明性注释统一使用 ASCII 三双引号 `"""`。完整规范及 JSON 数据格式见 [开发约定](docs/DEVELOPMENT.md)。
