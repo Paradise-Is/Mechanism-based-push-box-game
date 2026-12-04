@@ -16,7 +16,7 @@ from game.preferences import DEFAULT_KEYS, PREFERENCES_PATH, Preferences
 from game.renderer import Renderer
 from game.replay import Playback, ReplayError, load_replay, save_replay
 from game.rules import is_completed
-from game.settings import FPS, LEVELS_DIR, REPLAYS_DIR, WINDOW_SIZE
+from game.settings import ASSETS_DIR, FPS, LEVELS_DIR, REPLAYS_DIR, WINDOW_SIZE
 from game.settings_panel import SettingsPanel
 
 
@@ -214,6 +214,8 @@ def run(*, smoke_test: bool = False) -> None:
     pygame.display.init()
     pygame.font.init()
     try:
+        icon = pygame.image.load(ASSETS_DIR / "icons" / "game-icon.png")
+        pygame.display.set_icon(pygame.transform.smoothscale(icon, (32, 32)))
         prefs = Preferences() if smoke_test else Preferences.load(PREFERENCES_PATH)
         desktop = pygame.display.get_desktop_sizes()[0]
         scale = min(1.5, *(0.9 * available / base for available, base in zip(desktop, WINDOW_SIZE)))
