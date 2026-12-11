@@ -296,6 +296,14 @@ def _enable_windows_dpi():
 
 def _display(fullscreen, window_size):
     """全屏使用桌面分辨率，窗口保留可拖动调整的实际尺寸。"""
+    current = pygame.display.get_surface()
+    if (current is not None and pygame.display.get_driver() == "windows"
+            and bool(current.get_flags() & pygame.FULLSCREEN) != fullscreen):
+        """Windows 原生驱动切换显示模式时重新创建窗口。"""
+        caption = pygame.display.get_caption()[0]
+        pygame.display.quit()
+        pygame.display.init()
+        pygame.display.set_caption(caption)
     return pygame.display.set_mode((0, 0), pygame.FULLSCREEN) if fullscreen else (
         pygame.display.set_mode(window_size, pygame.RESIZABLE)
     )
@@ -325,7 +333,8 @@ def run(*, smoke_test: bool = False) -> None:
     pygame.font.init()
     try:
         icon = pygame.image.load(ASSETS_DIR / "icons" / "game-icon.png")
-        pygame.display.set_icon(pygame.transform.smoothscale(icon, (32, 32)))
+        icon = pygame.transform.smoothscale(icon, (32, 32))
+        pygame.display.set_icon(icon)
         prefs = Preferences() if smoke_test else Preferences.load(PREFERENCES_PATH)
         audio = Audio()
         audio.set_volume(prefs.master, prefs.effects)
@@ -388,6 +397,8 @@ def run(*, smoke_test: bool = False) -> None:
                             prefs.fullscreen = before.fullscreen
                             display = _display(prefs.fullscreen, window_size)
                             settings.notice = "video_failed"
+                        pygame.display.set_icon(icon)
+                        pygame.key.stop_text_input()
                         viewport = _viewport(display)
                     if prefs != before:
                         if (before.master, before.effects) != (prefs.master, prefs.effects):
