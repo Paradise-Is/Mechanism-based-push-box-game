@@ -8,9 +8,9 @@ from tempfile import NamedTemporaryFile
 import pygame
 
 from game.localization import LANGUAGES
-from game.settings import PROJECT_ROOT
+from game.settings import USER_DATA_DIR
 
-PREFERENCES_PATH = PROJECT_ROOT / "data" / "preferences.json"
+PREFERENCES_PATH = USER_DATA_DIR / "preferences.json"
 DEFAULT_KEYS = {
     "up": (pygame.K_UP, pygame.K_w), "down": (pygame.K_DOWN, pygame.K_s),
     "left": (pygame.K_LEFT, pygame.K_a), "right": (pygame.K_RIGHT, pygame.K_d),
